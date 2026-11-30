@@ -58,7 +58,7 @@ Rungs 4 and 5 are what separate a measurement from a guess. A value in `config.y
   `agent.conversation_loop: API call` lines (`latency=` field). Report p50/mean/p90 with the
   call count attached — a percentile over 40 calls and one over 400 are not the same claim.
 - **Cost**, cross-checked against argo rather than computed from a remembered rate card. Rate
-  cards drift; `GET /usage/timeseries` is the billed view. Current rates and the arithmetic are
+  cards drift; `GET /usage/timeseries?range=7d&metric=cost&groupBy=model_norm&sources=hermes` is the billed view. Current rates and the arithmetic are
   in *Rate cards* below, with the caveat to re-verify them.
 - **Tool-call outcome counts** — completed vs errored, split by tool.
 

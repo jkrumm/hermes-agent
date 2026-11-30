@@ -161,8 +161,8 @@ No route updates or completes a task: Johannes does both in TickTick.
 ### Usage Tracking — AI token/cost telemetry
 | Method | Path | Key params | Description |
 |-|-|-|-|
-| GET | `/usage/summary` | `dateFrom?`, `dateTo?` | Aggregated record summary over a window. **Start here for "what have I spent on AI?"** |
-| GET | `/usage/timeseries` | `dateFrom?`, `dateTo?`, `bucket?` | Cost/token series for charts |
+| GET | `/usage/summary` | — | Record counts (total and per source) and the newest record's timestamp. No cost or token figures |
+| GET | `/usage/timeseries` | `range?` (`7d`/`30d`/`90d`/`all`), `grain?` (`hour`/`day`/`week`), `metric?` (`cost`/`tokens`/`cache_ratio`/`error_rate`/`latency_p95`…), `groupBy?` (`source`/`model_norm`/`project`…) | Bucketed series. **Start here for "what have I spent on AI?"** (`metric=cost`, sum the buckets); cache hit rate is `metric=cache_ratio` |
 
 *`POST /usage/records` is collector-ingest only — not agent-facing.*
 
