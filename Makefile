@@ -578,7 +578,7 @@ help:
 	@echo "  make setup           Mac Mini-only — config symlinks, LaunchAgents, CC skills"
 	@echo "  make status          Verify symlinks, audio door, LaunchAgents (graded), cron registry, CC skills"
 	@echo "  make check           Syntax + unit tests + patch-check (no side effects)"
-	@echo "  make deploy          Setup + restart gateway + verify; roll back to HEAD~1 on failure"
+	@echo "  make deploy          Setup + restart gateway + verify; roll back to HEAD~1 if this repo's deploy fails"
 	@echo "  make verify          Probe the live gateway (exit 0 = healthy)"
 	@echo "  make version         Print the deployed commit sha (checkout HEAD)"
 	@echo "  make logs            Bounded tail of gateway logs"

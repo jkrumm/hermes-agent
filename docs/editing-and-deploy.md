@@ -35,7 +35,7 @@ the `docs/patches.md` table, put per-file detail in `docs/patches.md`.
 clean tree only), repeats, and exits non-zero either way; return with `git switch master`. When only an
 external dependency check fails (the inference gateway and its door token, or `secrets-run` not resolving
 the API host; `scripts/verify.sh` exit 3, lines marked `[external dependency]`), it exits non-zero
-**without** rolling back: the checkout stays on its branch. A new check is `bad_ext` only if no commit here can break it.
+**without** rolling back: the checkout stays on its branch. A check is `bad_ext` only when what it probes is not something this repo deploys.
 `make deploy` never resets the upstream checkout `~/.hermes/hermes-agent`.
 It restarts the gateway, which drops in-flight turns — and **Hermes itself may never run
 it** (it may not restart its own gateway). Edits to `SOUL.md` and skills need no deploy
