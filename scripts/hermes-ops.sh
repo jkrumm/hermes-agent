@@ -308,38 +308,6 @@ argo_get() {
   printf '%s' "$body"
 }
 
-# Same request as argo_get, but never raises — a quiet duplicate rather than a
-# thin wrapper, because argo_get's failure path (via load_api_key/remote_err)
-# stages a --json error object into ERR_JSON_FILE UNCONDITIONALLY (see its
-# header comment). That is correct for a real failure; it is wrong for a probe
-# whose failure is expected to be swallowed and retried over ssh — staging it
-# anyway would leak a second, stale JSON object behind the real payload once
-# the ssh fallback goes on to succeed. Used only by containers_for() below.
-argo_get_quiet() {
-  local path=$1 out status body
-  if [ -z "$API_KEY" ]; then
-    local backend
-    backend=$(cat "$BACKEND_FILE" 2>/dev/null || true)
-    case "$backend" in
-      cache) : ;;
-      op) [ -t 0 ] || return 1 ;;
-      *) return 1 ;;
-    esac
-    [ -x "$SECRETS_RUN" ] || return 1
-    command -v timeout >/dev/null 2>&1 || return 1
-    API_KEY=$(timeout "$SECRET_TIMEOUT" "$SECRETS_RUN" read "$REF_API_KEY" 2>/dev/null) || return 1
-    [ -n "$API_KEY" ] || return 1
-  fi
-  command -v curl >/dev/null 2>&1 || return 1
-  out=$(printf 'header = "Authorization: Bearer %s"\n' "$API_KEY" \
-    | timeout "$HTTP_TIMEOUT" curl -sS -K - -w '\n%{http_code}' \
-        --connect-timeout 5 --max-time "$HTTP_TIMEOUT" "${ARGO_BASE}${path}" 2>/dev/null) || return 1
-  status="${out##*$'\n'}"
-  body="${out%$'\n'"${status}"}"
-  [ "$status" = "200" ] && [ -n "$body" ] || return 1
-  printf '%s' "$body"
-}
-
 # Read-only ssh. BatchMode so a missing key fails instead of prompting; timeout so
 # a half-open tailnet connection cannot wedge a cron.
 ssh_run() {
@@ -362,62 +330,43 @@ valid_int() {
   esac
 }
 
-# The live container list, API first, ssh fallback second. valid_container()
-# and cmd_containers() both used to go through argo_get alone — served BY
-# argo-api — so the one incident class this whole script exists for (argo-api
-# itself down, the 2026-05-10 shape) took the read path out along with the
-# write path: the verb that could restart argo couldn't even name it. When the
-# API probe fails, this falls back to a direct read-only `ssh <host> docker ps
-# -a` for host in {vps, homelab} — the only two VALID_HOSTS, so no new host
-# surface is opened — and normalizes it into the same shape argo returns
-# (name/state/health/restartCount), health and restartCount left null since
-# plain `docker ps` doesn't carry them. Sets CONTAINER_SOURCE to "api" or
-# "ssh-fallback" so a caller can report which path answered; a name coming
-# back from either source is still just data fed to the same allowlist check
-# below — this function only ever LISTS, never names a command to run.
+# The live container list, read with a read-only `ssh <host> docker ps -a` for
+# host in {vps, homelab} — the only two VALID_HOSTS — so it still answers when
+# Argo is down. A name that comes back is just data fed to the allowlist check
+# below: this function only ever LISTS, never names a command to run. health is
+# parsed from docker's own status text; plain `docker ps` has no restart count,
+# so a loop shows as state=restarting or an uptime that keeps resetting.
 #
-# Results go out through globals (CONTAINER_SOURCE, CONTAINERS_BODY), NOT a
-# `$(containers_for …)` capture — command substitution runs the function in a
-# subshell, and an assignment made there never reaches the caller. Every
-# caller must invoke it as a plain statement (`containers_for "$host" || …`),
-# then read CONTAINERS_BODY.
-CONTAINER_SOURCE=""
+# The result goes out through a global (CONTAINERS_BODY), NOT a
+# `$(containers_for …)` capture, and every caller invokes it as a plain
+# statement (`containers_for "$host" || …`) before reading it.
 CONTAINERS_BODY=""
 containers_for() {
-  local host=$1 body
-  CONTAINER_SOURCE=""
+  local host=$1 raw rc
   CONTAINERS_BODY=""
-  if body=$(argo_get_quiet "/docker/${host}/containers"); then
-    CONTAINER_SOURCE="api"
-    CONTAINERS_BODY="$body"
-    return 0
-  fi
   case "$host" in
     vps|homelab) : ;;
     *) return 1 ;;
   esac
-  local raw rc
   set +e
   raw=$(ssh_run "$host" "docker ps -a --format '{{.Names}}\t{{.State}}\t{{.Status}}'")
   rc=$?
   set -e
   [ "$rc" -eq 0 ] || return 1
-  CONTAINER_SOURCE="ssh-fallback"
   CONTAINERS_BODY=$(RAW="$raw" python3 -c '
-import json, os
+import json, os, re
 
 rows = []
 for line in os.environ["RAW"].splitlines():
-    if not line.strip():
-        continue
     parts = line.split("\t")
-    name = parts[0] if len(parts) > 0 else ""
-    if not name:
+    name = parts[0]
+    if not name.strip():
         continue
     state = parts[1] if len(parts) > 1 else None
     status = parts[2] if len(parts) > 2 else None
-    rows.append({"name": name, "state": state, "health": None,
-                 "restartCount": None, "status": status})
+    m = re.search(r"\((?:health: )?(healthy|unhealthy|starting)\)", status or "")
+    rows.append({"name": name, "state": state,
+                 "health": m.group(1) if m else None, "status": status})
 print(json.dumps(rows))
 ')
   return 0
@@ -432,9 +381,8 @@ valid_container() {
     ''|*[!A-Za-z0-9_.-]*) usage_err "not a container name: $name" ;;
   esac
   containers_for "$host" \
-    || remote_err "could not list containers on $host — argo-api unreachable and the ssh fallback also failed"
+    || remote_err "could not list containers on $host over ssh"
   body="$CONTAINERS_BODY"
-  [ "$JSON" = 1 ] || printf 'hermes-ops: container list via %s\n' "$CONTAINER_SOURCE" >&2
   NAME="$name" python3 -c '
 import json, os, sys
 names = [c.get("name") for c in json.loads(sys.stdin.read())]
@@ -537,43 +485,36 @@ print(json.dumps(out, indent=2))
 
 cmd_status() {
   AUDIT_TARGET="argo"
-  local summary status
-  summary=$(argo_get "/summary")
-  status=$(argo_get "/uptime-kuma/status")
+  local body
+  body=$(argo_get "/uptime-kuma/monitors")
 
-  JSON="$JSON" python3 - "$summary" "$status" <<'PY'
+  JSON="$JSON" python3 - "$body" <<'PY'
 import json, os, sys
-summary, status = json.loads(sys.argv[1]), json.loads(sys.argv[2])
-uk = summary.get("uptimeKuma", {})
-down = status.get("down", 0)
+snap = json.loads(sys.argv[1])
+# LEAF monitors only. Group monitors cascade to down whenever any child fails,
+# so a status==0 filter over every monitor reports a dozen failures for three
+# real ones. This is the honest number.
+leaf = [m for m in snap.get("monitors", []) if m.get("type") != "group"]
+down = [m for m in leaf if m.get("status") == 0]
 data = {
     "verb": "status", "ok": True, "tier": "A",
-    # /uptime-kuma/status counts LEAF monitors only. Group monitors cascade to
-    # down whenever any child fails, so a status==0 filter over /monitors
-    # reports a dozen failures for three real ones. This is the honest number.
-    "leafDown": down, "leafUp": status.get("up"), "leafTotal": status.get("total"),
-    "kumaState": status.get("status"), "kumaLastError": status.get("lastError"),
-    "kumaStaleSince": status.get("staleSince"),
-    "downMonitors": uk.get("downMonitors", []),
-    "dockerHomelab": summary.get("dockerHomelab", {}).get("counts")
-                     or summary.get("dockerHomelab", {}).get("error"),
-    "dockerVps": summary.get("dockerVps", {}).get("counts")
-                 or summary.get("dockerVps", {}).get("error"),
-    "generatedAt": summary.get("generatedAt"),
+    "leafDown": len(down), "leafUp": sum(m.get("status") == 1 for m in leaf),
+    "leafTotal": len(leaf),
+    "kumaState": snap.get("status"), "kumaLastError": snap.get("lastError"),
+    "kumaStaleSince": snap.get("staleSince"),
+    "downMonitors": [{"name": m.get("name"), "type": m.get("type"),
+                      "uptime1d": m.get("uptime1d")} for m in down],
+    "lastUpdatedAt": snap.get("lastUpdatedAt"),
 }
 if os.environ["JSON"] == "1":
     print(json.dumps(data, indent=2)); sys.exit()
 
-print(f"uptime-kuma   {data['leafUp']}/{data['leafTotal']} up   down={down} (leaf monitors only)")
+print(f"uptime-kuma   {data['leafUp']}/{data['leafTotal']} up   down={data['leafDown']} (leaf monitors only)")
 print(f"              state={data['kumaState']}  lastError={data['kumaLastError'] or '-'}")
 if data["downMonitors"]:
     print("\ndown:")
     for m in data["downMonitors"]:
-        print("  " + (m if isinstance(m, str) else json.dumps(m)))
-print()
-for host in ("dockerHomelab", "dockerVps"):
-    v = data[host]
-    print(f"docker {host[6:].lower():<8} {v if isinstance(v, str) else json.dumps(v)}")
+        print("  " + json.dumps(m))
 print("\nGroup monitors are excluded: they cascade from their children and inflate")
 print("the count. Use `monitors` to see group state.")
 PY
@@ -617,25 +558,21 @@ cmd_containers() {
   AUDIT_TARGET="$host"
   local body
   containers_for "$host" \
-    || remote_err "could not list containers on $host — argo-api unreachable and the ssh fallback also failed"
+    || remote_err "could not list containers on $host over ssh"
   body="$CONTAINERS_BODY"
-  [ "$JSON" = 1 ] || printf 'hermes-ops: container list via %s\n' "$CONTAINER_SOURCE" >&2
-  JSON="$JSON" HOST="$host" SOURCE="$CONTAINER_SOURCE" python3 - "$body" <<'PY'
+  JSON="$JSON" HOST="$host" python3 - "$body" <<'PY'
 import json, os, sys
 cs = json.loads(sys.argv[1])
 if os.environ["JSON"] == "1":
     print(json.dumps({"verb": "containers", "ok": True, "tier": "A",
-                      "host": os.environ["HOST"], "source": os.environ["SOURCE"],
-                      "count": len(cs),
+                      "host": os.environ["HOST"], "count": len(cs),
                       "containers": cs}, indent=2))
     sys.exit()
-print(f"{'state':<10} {'health':<10} {'restarts':>8}  name")
+print(f"{'state':<10} {'health':<10} {'name':<44} status")
 for c in sorted(cs, key=lambda x: x.get("name") or ""):
-    rc = c.get("restartCount")
-    rc_text = str(rc) if rc is not None else "-"
-    print(f"{c.get('state','') or '-':<10} {(c.get('health') or '-'):<10} "
-          f"{rc_text:>8}  {c.get('name','')}")
-print(f"\n{len(cs)} container(s) on {os.environ['HOST']} (source: {os.environ['SOURCE']})")
+    print(f"{c.get('state') or '-':<10} {c.get('health') or '-':<10} "
+          f"{c.get('name', ''):<44} {c.get('status') or '-'}")
+print(f"\n{len(cs)} container(s) on {os.environ['HOST']}")
 PY
 }
 
@@ -645,22 +582,31 @@ cmd_logs() {
     || usage_err "usage: hermes-ops.sh logs <homelab|vps> <container> [lines] [--json]"
   valid_host "$host"
   valid_int "lines" "$tail"
-  # Default 200, not argo's 50: the first [ERROR] of a dangling-ref break sat at
+  # Default 200, not a shorter tail: the first [ERROR] of a dangling-ref break sat at
   # line 131 of 200 in the 2026-08-01 incident, and the OK→ERROR transition is
   # the whole diagnosis. A 50-line window shows only the aftermath.
   valid_container "$host" "$container"
   AUDIT_TARGET="${host}/${container}"
-  local body
-  body=$(argo_get "/docker/${host}/logs/${container}?tail=${tail}")
-  JSON="$JSON" python3 - "$body" <<'PY'
-import json, os, sys
-d = json.loads(sys.argv[1])
+  local raw rc
+  set +e
+  raw=$(ssh_run "$host" "docker logs --timestamps --tail ${tail} ${container} 2>&1")
+  rc=$?
+  set -e
+  [ "$rc" -eq 0 ] || remote_err "docker logs on $host failed (rc=$rc): $(printf '%s' "$raw" | tail -n 3)"
+  # The log goes in on stdin: a long tail does not fit in argv or the environment.
+  JSON="$JSON" HOST="$host" NAME="$container" python3 -c '
+import json, os, re, sys
+ansi = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+lines = [ansi.sub("", l) for l in sys.stdin.read().split("\n")]
+lines = [l for l in lines if l.strip()]
 if os.environ["JSON"] == "1":
-    d.update({"verb": "logs", "ok": True, "tier": "A"})
-    print(json.dumps(d, indent=2)); sys.exit()
-for line in d.get("lines", []):
+    print(json.dumps({"verb": "logs", "ok": True, "tier": "A",
+                      "host": os.environ["HOST"], "container": os.environ["NAME"],
+                      "lines": lines}, indent=2))
+    sys.exit()
+for line in lines:
     print(line)
-PY
+' <<<"$raw"
 }
 
 # The factory's current health lines and what waits on the owner, read through the `factory` CLI
@@ -1064,16 +1010,19 @@ cmd_uk_sync() {
   # emitted the steps and then a second `uk-sync-verify` object handed the caller
   # two concatenated objects, which is a parse error, not a report.
   local before after verify
-  before=$(argo_get "/uptime-kuma/status")
+  before=$(argo_get "/uptime-kuma/monitors")
   PLAN_DEFER_JSON=1
   run_plan
-  after=$(argo_get "/uptime-kuma/status")
+  after=$(argo_get "/uptime-kuma/monitors")
 
   verify=$(python3 - "$before" "$after" <<'PY'
 import json, sys
-b, a = json.loads(sys.argv[1]), json.loads(sys.argv[2])
-print(json.dumps({"beforeDown": b.get("down"), "afterDown": a.get("down"),
-                  "beforeUp": b.get("up"), "afterUp": a.get("up")}))
+def count(raw, status):
+    return sum(m.get("type") != "group" and m.get("status") == status
+               for m in json.loads(raw).get("monitors", []))
+b, a = sys.argv[1], sys.argv[2]
+print(json.dumps({"beforeDown": count(b, 0), "afterDown": count(a, 0),
+                  "beforeUp": count(b, 1), "afterUp": count(a, 1)}))
 PY
 )
 
@@ -1266,10 +1215,10 @@ hermes-ops — bounded verb dispatcher for homelab/VPS/mini operations.
   hermes-ops.sh <verb> [args...] [--json] [--why "<reason>"] [--dry-run] [--confirm]
 
 TIER A — read-only, safe to allowlist (no --why, no --confirm)
-  status                        Leaf-only down count + docker counts (groups cascade and lie)
+  status                        Leaf-only down count from UptimeKuma (groups cascade and lie)
   monitors [filter]             All monitors, name-filtered, with uptime1d/30d
-  containers <host>             Container state/health/restart counts
-  logs <host> <container> [n]   Container logs, default n=200
+  containers <host>             Container state, health and docker status text (ssh)
+  logs <host> <container> [n]   Container logs over ssh, default n=200
   alerts [n]                    The factory's health lines + what needs the owner (`factory read`), n lines each, default 40
   env-check                     `op run --env-file=.env.tpl -- true` on homelab + vps.
                                 One dangling 1Password ref breaks ALL three homelab

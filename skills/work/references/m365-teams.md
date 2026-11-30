@@ -12,7 +12,7 @@
 - "Important Teams messages?" / "Anything important from the team this morning?" / "Was Wichtiges in den Arbeits-Chats?" → `/m365/important?top=5&limit=30`. Filter `message.createdAt` to the implied window (this morning → last 8h, today → last 24h). `?label=alerts` to scope to one tag. Each entry has `label`, `notes`, `message`.
 - **`/m365/important` soft-fails per source** — one revoked chat doesn't sink the feed. Trust the partial result.
 - "What's in chat / channel X?" → chats: `/m365/chats` → pick id → `/m365/chats/{chatId}/messages?top=20`. Channels: `/m365/teams` → `/m365/teams/{teamId}/channels` → `/m365/teams/{teamId}/channels/{channelId}/messages`.
-- **`from.email` on Teams messages is currently null** (Graph API gap). Resolve sender by matching `from.name` against `/m365/team` `members[].displayName`. From `displayName` you can hop to `atlassian.accountId` / `gitlab.username`.
+- **`from.email` on Teams messages is currently null** (Graph API gap). Name the sender by `from.name`.
 
 ## Curl templates
 

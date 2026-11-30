@@ -1,7 +1,7 @@
 ---
 name: homelab-ops
 description: Diagnose and remediate homelab / VPS / Mac Mini infrastructure through the bounded `hermes-ops.sh` verb dispatcher — monitors down, unhealthy or restart-looping containers, cron failures, push-monitor heartbeat gaps, uptime-kuma config corruption, deploy drift. Read-only triage is free; every mutation is a named verb needing --confirm and --why. Use for alert messages, "what's down", "is everything up", "why is X red", "restart Y", "redeploy Z".
-version: 1.1.0
+version: 1.2.0
 metadata:
   hermes:
     tags: [homelab, vps, mini, alerts, alert, incident, outage, down, infrastructure, infra, uptime-kuma, uptimekuma, monitor, monitors, docker, container, containers, unhealthy, restart, deploy, redeploy, cron, heartbeat, push-monitor, launchd, ops, devops, sync, drift]
@@ -38,7 +38,7 @@ to parse; use plain output when you need to quote a summary.
 Exit codes: `0` ok · `2` precondition failed · `3` remote failed · `64` usage error.
 Every invocation is audited to `~/Library/Logs/hermes-ops.log`, including dry runs.
 
-Hosts are `homelab` and `vps`. Read-only *data* questions (metrics, tasks, weather)
+Hosts are `homelab` and `vps`. Read-only *data* questions (metrics, tasks)
 belong to the `argo-api` skill; this skill is health, incidents and change.
 
 For a named error-string / job-name → root-cause → verb lookup beyond the
@@ -54,10 +54,10 @@ log lines) is `references/macos-host-pressure.md`.
 
 | Verb | Answers | Read the output as |
 |-|-|-|
-| `status` | "Is anything actually down?" — start here, always | `leafDown` is the honest outage count (leaf monitors only). Docker counts come from argo talking to Docker **directly** — all-running + monitors-down is the classic stale-monitor tell |
+| `status` | "Is anything actually down?" — start here, always | `leafDown` is the honest outage count (leaf monitors only). It carries no container data: pair it with `containers <host>` — all-running + monitors-down is the classic stale-monitor tell |
 | `monitors [filter]` | Per-monitor state, name-filtered | `uptime1d`/`uptime30d` date the breakage: fresh outage ≈ 0.0x on 1d with a healthy 30d; `type=group` rows cascade from children and are symptoms |
-| `containers <host>` | Container state, health, restart count | A climbing `restarts` with `state=running` is a crash loop, not a healthy container |
-| `logs <host> <container> [n]` | What the container says (default n=200) | Find the OK→ERROR transition, not just the tail. Container clocks are +02:00; argo is UTC |
+| `containers <host>` | Container state, health, docker's status text (over SSH) | `state=restarting`, or an uptime that keeps resetting between two calls, is a crash loop, not a healthy container |
+| `logs <host> <container> [n]` | What the container says (default n=200, over SSH) | Find the OK→ERROR transition, not just the tail. Container clocks are +02:00; argo is UTC |
 | `alerts [n]` | The factory's current health lines and what needs the owner (`factory read health` + `needs`) | Not past alert posts — Kuma/HyperDX posts are not readable any more. Timestamps are UTC |
 | `env-check` | "Can `op run` resolve every ref on homelab + vps?" | Failure lists the **dangling 1Password item names**. This is the single highest-leverage check in the fleet — see Traps |
 | `sync-drift` | "Is what's committed what's running?" | Read `inSync` on the `deployedTruth: true` rows. `ok:false` means the clone could not be probed — unknown, *not* clean |
@@ -83,7 +83,7 @@ Every path ends in a Tier B verb or an escalation. Nothing ends in raw shell.
 
 ### Uptime-kuma monitors down
 
-1. `status` — take `leafDown`, the `downMonitors` list, and the docker counts.
+1. `status` — take `leafDown` and the `downMonitors` list, then `containers <host>`.
 2. Containers all running while monitors are down → uptime-kuma has stale client
    connections. Recurs after the nightly image-update run recreates containers onto
    new bridge IPs. → **`restart-kuma --why "…" --confirm`**.
@@ -109,10 +109,10 @@ Every path ends in a Tier B verb or an escalation. Nothing ends in raw shell.
 
 ### Docker restart loop
 
-1. `containers <host>` → `state=running` with a climbing `restarts` is the tell.
+1. `containers <host>` → `state=restarting`, or a status uptime of seconds that resets again on a second call, is the tell.
 2. `logs <host> <container> 200` — a loop repeats the *same* fault every cycle.
 3. **Do not restart.** It resets nothing and destroys the log window. Escalate with
-   the repeating error and the restart count.
+   the repeating error.
 4. Only exception: the loop started right after a deploy and the running config is
    behind the declared one (`sync-drift`) → **`redeploy <host> <stack>`**.
 

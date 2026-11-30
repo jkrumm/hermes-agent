@@ -2,7 +2,7 @@
 
 Emits structured key=value blocks the morning + evening briefing prompts
 parse to surface dateless tasks and fresh GitHub captures that
-`/summary.ticktick` (date-bound only) and watchdog (stale-only) miss.
+watchdog (stale-only) misses, plus the dated tasks the briefings list.
 
 Called from briefing-context.py as a subprocess. Output gets appended to
 the prompt under `## Script Output`.
@@ -10,8 +10,13 @@ the prompt under `## Script Output`.
 Blocks emitted:
   COVERAGE_AVAILABLE=true|false
   TICKTICK_BACKLOG=[...]              # one line per project, with counts
-  TICKTICK_HIGH_PRIO_DATELESS=[...]   # P5 tasks with no due date — would
-                                      # vanish from /summary otherwise
+  TICKTICK_HIGH_PRIO_DATELESS=[...]   # P5 tasks with no due date — in neither
+                                      # dated block below
+  TICKTICK_DUE_TOTAL=<A> overdue, <B> today, <C> in the next 7 days
+  TICKTICK_OVERDUE=[...]              # oldest first
+  TICKTICK_DUE_SOON=[...]             # today .. today+7
+  TICKTICK_FAILED_PROJECTS=<N>        # only when a project fetch failed: every
+                                      # TickTick block above is then incomplete
   GITHUB_OPEN_BY_REPO=[...]           # one line per repo with open items
   GITHUB_FRESH_48H=[...]              # items created in last 48h
   GITHUB_TOTAL=<N>                    # rolled-up count
@@ -42,6 +47,8 @@ TRUSTED_GH_LOGIN = GH_OWNER
 HTTP_TIMEOUT = 8
 GH_TIMEOUT = 20
 FRESH_HOURS = 48
+DUE_SOON_DAYS = 7
+DUE_LINES_MAX = 20  # per dated block; TICKTICK_DUE_TOTAL carries the real counts
 
 
 # The one secret this script needs. There is no plaintext ~/.hermes/.env any
@@ -154,12 +161,18 @@ def main() -> None:
 
     backlog_lines: list[str] = []
     high_prio_dateless: list[str] = []
+    today = dt.date.today().isoformat()
+    soon = (dt.date.today() + dt.timedelta(days=DUE_SOON_DAYS)).isoformat()
+    dated: list[tuple[str, int, str]] = []  # (due date, -priority, line)
+    failed_projects = 0
     for p in projects_resp["data"]:
         if p.get("closed"):
             continue
         pid, pname = p.get("id"), p.get("name", "?")
         data = http_get_json(f"{API_BASE}/ticktick/projects/{pid}/data", headers)
         inner = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(inner, dict):
+            failed_projects += 1
         tasks = inner.get("tasks", []) if isinstance(inner, dict) else []
         active = [t for t in tasks if t.get("status") == 0]
         dateless = [t for t in active if not t.get("dueDate")]
@@ -173,6 +186,13 @@ def main() -> None:
             flags.append(f"{len(high_prio)} P5")
         flag_str = f" ({', '.join(flags)})" if flags else ""
         backlog_lines.append(f"  - {pname}: {len(active)} active{flag_str}")
+
+        for t in active:
+            due = (t.get("dueDate") or "")[:10]
+            if len(due) == 10 and due <= soon:
+                title = (t.get("title") or "?")[:80]
+                prio = t.get("priority") or 0
+                dated.append((due, -prio, f"  - {due} P{prio} {pname}: {title}"))
 
         for t in high_prio_no_date[:3]:
             title = (t.get("title") or "?")[:80]
@@ -189,6 +209,21 @@ def main() -> None:
         for line in high_prio_dateless:
             print(line)
         print("]")
+    dated.sort()
+    overdue = [line for due, _, line in dated if due < today]
+    due_soon = [line for due, _, line in dated if due >= today]
+    due_today = sum(due == today for due, _, _ in dated)
+    print(f"TICKTICK_DUE_TOTAL={len(overdue)} overdue, {due_today} today, "
+          f"{len(due_soon) - due_today} in the next {DUE_SOON_DAYS} days")
+    for name, lines in (("TICKTICK_OVERDUE", overdue), ("TICKTICK_DUE_SOON", due_soon)):
+        if not lines:
+            continue
+        print(f"{name}=[")
+        for line in lines[:DUE_LINES_MAX]:
+            print(line)
+        print("]")
+    if failed_projects:
+        print(f"TICKTICK_FAILED_PROJECTS={failed_projects}")
 
     # --- GitHub: all open issues + PRs across owner ---
     prs = [p for p in gh_search("prs") if not p.get("isDraft")]

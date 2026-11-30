@@ -11,7 +11,7 @@ The root `AGENTS.md` was 45,819 bytes against a 12,000-byte budget (`rules/writi
 | Secrets (123–169) | 3395 | `MOVED-SECRETS` | `docs/secrets-command.md` | `hermes model` ban, `$t` rule, rotation restarts |
 | Gateway HTTP exposure, Iris turns (170–194) | 2080 | none: the moved copy was removed as a duplicate of the doc’s own sections | `docs/gateway-http-api.md` | key rotation restart |
 | Hermes Desktop (195–216) | 1580 | `MOVED-DESKTOP` | `docs/hermes-serve.md` | serve restart after `hermes update` |
-| Homelab API integration (217–236) | 1632 | `MOVED-ARGO` | `docs/argo-surface.md` | `work` skill scope, briefing work signals |
+| Homelab API integration (217–236) | 1632 | none: the moved copy was folded into the doc’s own sections | `docs/argo-surface.md` | `work` skill scope, the briefing work signal |
 | Research, web, WeatherOrb, hyperdx, podcast, agw transport (237–314) | 5544 | `MOVED-AGW-DOORS` | `docs/agw-doors.md` | `AGW_CALLER`, exit 10 resume |
 | Project narratives (315–327) | 963 | `MOVED-NARRATIVES` | `docs/project-narratives.md` | one pointer row |
 | Second Brain, Wild Rift (328–367) | 2527 | `MOVED-SECOND-BRAIN` | `docs/second-brain.md` | one pointer row |

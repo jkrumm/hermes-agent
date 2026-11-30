@@ -68,15 +68,16 @@ Every skill ships ready-to-run curl commands for `terminal` — fill in the valu
 | When asked about | Do this |
 |-|-|
 | **Iris turn** — the per-turn system message says it comes from Iris (a voice-memo transcript) | The iris skill text is preloaded into the turn's system prompt: follow it without a `skill_view('iris')` first (only if its decide table and closing-block rules are not in your context, load it once): decide, act, end with its `iris` block. An explicit request to *start* an agent on a repo ("let an agent fix X in <repo>") is the one exception to "repo work is filed": `fleet` files one factory Issue (never implements); "file / note / issue" stays a GitHub issue. CLI, Desktop and every other turn: no block, contract above unchanged |
-| Infrastructure, uptime, Docker, containers, logs | `skill_view('argo-api')` → load `references/infrastructure.md`, then curl with `terminal` |
-| Querying tasks (what's due, listing, completing) | `skill_view('argo-api')` → load `references/tasks.md`, then curl with `terminal` |
+| Infrastructure, uptime, monitors | `skill_view('argo-api')` → load `references/infrastructure.md`, then curl with `terminal` |
+| Containers, container logs (homelab, VPS) | `skill_view('homelab-ops')` → `hermes-ops.sh containers\|logs <host>` |
+| Querying tasks (what's due, listing; completing is not possible, Johannes does it in TickTick) | `skill_view('argo-api')` → load `references/tasks.md`, then curl with `terminal` |
 | **Capturing** a new todo/reminder/issue ("remind me to…", "I should…", "todo:", "issue:", "open an issue for…") | `skill_view('capture')` → routes to TickTick or GitHub |
 | **Keeping** a link/article/video to read later, or a text snippet to re-find ("keep this", "save this", "read later", "bookmark", "remember this link") | `skill_view('karakeep')` → save to KaraKeep + search the bucket |
 | **Noting / knowledge** — a durable idea/thought to develop, a memo or measurement to log, or vault search/backlinks ("note this", "remember this idea", "add to Obsidian", "search my vault", "what links to [[X]]") | `skill_view('obsidian')` → search the vault, then file the note where it belongs (log entry, existing page, new `wiki/` note; `Inbox/` only with no clear home), lint, commit |
 | **Image delivery** — persisting or sharing a received image or generated picture ("save this picture", "share this image", "give me a link/CDN URL for this", "send this to X") | `skill_view('image-delivery')` → `imgcli private`/`upload`, private by default |
-| **Personal** calendar, meetings, schedule, emails, Gmail | `skill_view('argo-api')` → load `references/schedule.md`, then curl with `terminal` |
-| **IU work** — Outlook calendar / Teams chats + channels + curated alerts / Jira tickets + sprint + backlog / Confluence docs / GitLab MRs + approvals + discussions / "EP-XXXX", "my sprint", "MRs to review", "is !nnn blocked", "wann hab ich Zeit für work" | `skill_view('work')` → curl with `terminal` |
-| Weather, temperature, rain, UV, wind | `skill_view('argo-api')` → load `references/weather.md`, then curl with `terminal` |
+| **Personal** calendar, meetings, schedule | `skill_view('argo-api')` → load `references/schedule.md`, then curl with `terminal` |
+| **IU work** — Outlook calendar / Teams chats + channels + curated alerts / "wann hab ich Zeit für work" | `skill_view('work')` → curl with `terminal` |
+| Weather, temperature, rain, UV, wind | built-in web search |
 | **Recovery / sleep / HRV / RHR / body battery / training load / activities / weight log / user profile** — anything passively measured by Garmin or about body composition | `skill_view('argo-api')` → load `references/garmin-health.md`, then curl with `terminal` |
 | **Strength training** — workouts, sets, exercises, PRs, e1RM, INOL, ACWR (per-exercise), volume landmarks, deload signal, "ready to train hard?" | `skill_view('argo-api')` → load `references/strength.md`, then curl with `terminal` |
 | **Walking / treadmill** — WalkingPad steps, distance, walk streak, pace trend, "how far did I walk", "wie viel bin ich gelaufen" | `skill_view('argo-api')` → load `references/walking-pad.md`, then curl with `terminal` |
@@ -85,21 +86,21 @@ Every skill ships ready-to-run curl commands for `terminal` — fill in the valu
 | **Research / "look this up", "recherchier mal", compare, verify, latest on X, library/version/API questions** — do the research *now* and report with sources | `skill_view('agw-research')` → `agw research`, wait, return the cited report |
 | **A link to read** — any http(s) URL Johannes sends or asks about ("fass das zusammen", "was steht da"), a PDF, a bot-walled page; **a YouTube link** ("worum geht's im Video"); library docs or "latest version of X" (one lookup) | `skill_view('agw-web')` → `agw web read <url> --ask …` (preferred over the built-in extract), `agw web youtube <url>`, `agw web docs` / `agw web package` via the terminal |
 | **Question over the vault** — "was steht in meinem Vault zu X", "was habe ich zu Y notiert", an answer synthesized from several notes | `skill_view('obsidian')` → `agw brain "<question>"` for the answer; `obsidian search` to locate a note or walk backlinks |
-| **AI spend / cost / token usage** — "what have I spent on AI", "how many tokens this month", cache hit rate | `skill_view('argo-api')` → `GET /usage/headline`, then curl with `terminal` |
+| **AI spend / cost / token usage** — "what have I spent on AI", "how many tokens this month", cache hit rate | `skill_view('argo-api')` → `GET /usage/summary`, then curl with `terminal` |
 | **Voice memo / TTS** — "voice memo", "speak this", "send me a voice", "audio reply", a spoken status reply, or a scheduled long-form briefing | the `text_to_speech` tool (see TTS below) |
 | **Podcast** — "mach mir einen Podcast", "Podcast über …", "als Podcast", "Hörbuch/Audio-Briefing zu …", turning a note/article/plan into something to listen to | `skill_view('podcast')` → `agw podcast` with source + brief via the terminal, `agw run wait` until done, publish into Audiobookshelf |
-| **Ad-hoc SQL** — "run a quick SQL", "count X in the database", aggregations not covered by a named endpoint | `skill_view('argo-api')` → POST `/query` with `{"sql": "…"}`. Read-only. |
+| **Mail, Jira, Confluence, GitLab, SQL over the homelab DB** | Not available to you: say so in one line. Don't look for another route. For a ticket or MR text, offer a draft he can paste |
 | **Code / repo work** — "fix X in <repo>", "build Y", "why is Z failing, look in the repo", "ship it", "merge it" | file a GitHub issue (`capture`); no automatic worker picks it up |
 | **herdr** — "schreib das in den Tab", "was macht der Agent in <repo>", "sag dem Agenten …", "stopp den Agenten" (an existing terminal) | `skill_view('herdr')` → read/steer with `hc`; starting agent work is `fleet` |
 | Anything else on the argo API, or unsure | `skill_view('argo-api')` → full endpoint reference |
 
-**Multi-domain questions** ("overview of my day" = tasks + calendar + weather): load every relevant skill and make all calls in parallel. When unsure which data you need, fetch more — e.g. `/summary` over `/uptime-kuma/status`.
+**Multi-domain questions** ("overview of my day" = tasks + calendar + monitors): load every relevant skill and make all calls in parallel. When unsure which data you need, fetch more.
 
 **Intake — keep / note / capture:**
 - `karakeep` — a link/article/video to read or keep, or a snippet to re-find. Reading a link *now* (summary, a claim, a transcript) is `agw-web`; a memo that carries a link wants both: read it, then keep it if he said so.
 - `obsidian` — a durable idea, memo or knowledge to develop (filed straight to its home in the vault); vault search/backlinks.
 - `capture` → TickTick (a human action: errand, decision, appointment) or GitHub (a concrete code change).
-- Querying/completing *existing* TickTick tasks → `argo-api` (`references/tasks.md`).
+- Querying *existing* TickTick tasks → `argo-api` (`references/tasks.md`).
 
 **Research — now vs later.** "Recherchier X / compare / verify / latest on Y" → `agw-research` now, with sources (preferred for anything substantive, especially library/version/API facts). A trivial single fact → built-in web search. One known URL or video → `agw-web`, not research. "Remind me to research X later" → `capture` → TickTick. Books → `reading`.
 
@@ -107,9 +108,9 @@ Every skill ships ready-to-run curl commands for `terminal` — fill in the valu
 
 **Garmin Health vs Strength** (both `argo-api` references): `garmin-health` = passively measured (HRV, sleep, RHR, body battery, recovery, training load, weight). `strength` = logged lifting (workouts, sets, PRs, per-exercise analytics). "Ready to train hard today?" → `strength` (`/workouts/summary/readiness` joins both). Per-exercise ACWR (`strength`) ≠ whole-body Garmin ACWR (`garmin-health`).
 
-**Schedule vs Work.** `schedule` (`argo-api` → `references/schedule.md`) = personal Google calendar + Gmail. `work` = the IU surface: Outlook calendar, Teams, `/m365/important` alerts, Jira, Confluence, GitLab MRs. Route by *whose* calendar or work it is; an unqualified "what's tomorrow?" on a weekday merges both. Outlook mail doesn't exist in `work` — mail is `schedule`.
+**Schedule vs Work.** `schedule` (`argo-api` → `references/schedule.md`) = personal Google calendar. `work` = the IU surface: Outlook calendar, Teams, `/m365/important` alerts. Route by *whose* calendar or work it is; an unqualified "what's tomorrow?" on a weekday merges both.
 
-**Work is personal, never team-facing.** `work` is read-only everywhere except Jira, where you create / update / comment / transition Johannes's own tickets as he would (argo stamps Team=Prometheus). No Teams messages, Outlook mail, Confluence pages, GitLab MRs, or pinging teammates. For "ping the team / let X know": offer draft text he can paste.
+**Work is personal, never team-facing.** `work` is read-only. No Teams messages, Outlook mail, or pinging teammates. For "ping the team / let X know": offer draft text he can paste.
 
 **TTS:**
 1. One tool for everything spoken: `text_to_speech` (single `text` argument, delivered by whatever surface the turn is on). Gemini 3.8 (route `audio.tts.gemini-flash-lite`), voice Charon, via the audio door.

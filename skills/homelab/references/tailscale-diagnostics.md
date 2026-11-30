@@ -21,7 +21,7 @@ Owns the "why can't device X reach service Y" class of problem on Johannes's tai
 4. **Tailscale CLI path pitfall (Mac Mini):** `tailscaled` runs via Homebrew. `/usr/local/bin/tailscale` is a dead wrapper pointing at the removed `/Applications/Tailscale.app` (returns nothing / "No such file or directory"). Always use **`/opt/homebrew/bin/tailscale`** — bare `tailscale` from PATH may resolve to the broken wrapper and silently fail.
 
 ## Diagnostic chain (verdict first)
-1. **Service itself up?** UptimeKuma via argo (`/uptime-kuma/status` + monitor detail) AND local curl to the loopback port, e.g. `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/` → expect 200.
+1. **Service itself up?** UptimeKuma via argo (`/uptime-kuma/monitors`) AND local curl to the loopback port, e.g. `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/` → expect 200.
 2. **Serve mapping active?** `/opt/homebrew/bin/tailscale serve status` — expect the row `https://<node>.ts.net:PORT (tailnet only) |-- / proxy http://127.0.0.1:<loopback>`. `--json` gives the shape `{TCP:{PORT:{HTTPS:true}}, Web:{...Handlers}}`.
 3. **Test the endpoint from the host** (proves bridge + serve + Host-guard all pass): `curl -sk https://mini.<tailnet>.ts.net:8788/` → 200. Also `--resolve mini.<tailnet>.ts.net:8788:<mini-tailscale-ip>` to bypass local DNS. If this works, the fault is device/tailnet-side, not the service.
 4. **Is the device on the tailnet with the right tag?** `/opt/homebrew/bin/tailscale status --json` → `Peer{}` map (note: peers list ALL tailnet devices incl. offline ones, so a missing device is truly gone, not just asleep). Check the device's `Tags` and `Online`/`LastSeen`.

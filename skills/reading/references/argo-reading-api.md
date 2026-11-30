@@ -34,17 +34,7 @@ Response shape:
 > `curl -s -X POST -H "Authorization: Bearer $HOMELAB_API_KEY" https://argo.jkrumm.com/api/reading/sync`,
 > then re-`GET /api/reading`. Don't do this on every run — only when freshness matters.
 
-## POST /api/reading/want-to-read (step 5)
+## Want to Read (step 5)
 
-- **Mark Want to Read on Hardcover** — `POST /api/reading/want-to-read` is live.
-  Offer to queue an accepted pick straight onto the Hardcover shelf so it shows up
-  and feeds the next run. Body is `{title, author?}` — pass the **English** title +
-  author (Hardcover matches its own catalog), even when you presented the German edition.
-  ```bash
-  curl -s -X POST -H "Authorization: Bearer $HOMELAB_API_KEY" -H "Content-Type: application/json" \
-    -d '{"title":"Tress of the Emerald Sea","author":"Brandon Sanderson"}' \
-    "https://argo.jkrumm.com/api/reading/want-to-read"
-  ```
-  Offer, don't auto-add — confirm the pick first, then queue it. The new entry may
-  land unmatched briefly (`GET /api/reading/unmatched` lists pending matches; Argo's
-  reconcile confirms them) — that's why a just-added book's `stats` start null.
+- **Marking a pick Want to Read on Hardcover** is Johannes's own tap: no API route writes
+  to the shelf. Name the pick so he can add it; a book he adds shows up after a resync.

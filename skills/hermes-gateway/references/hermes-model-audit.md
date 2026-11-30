@@ -40,7 +40,7 @@ Gather in this order; each rung is a different kind of claim.
 |-|-|-|
 | 1 | log slice since process start | logs clean, fallback count, tool-call outcomes |
 | 2 | `state.db` → `session_model_usage` | per-model calls, token mix, **cache share** |
-| 3 | argo `/usage/breakdown` + `/usage/timeseries` | cost and error rate per model, independent of Hermes |
+| 3 | argo `/usage/timeseries` | cost and error rate per model, independent of Hermes |
 | 4 | live probe against the endpoint | what the wire actually accepts |
 | 5 | import the patched transport | that config reaches the wire |
 
@@ -58,9 +58,8 @@ Rungs 4 and 5 are what separate a measurement from a guess. A value in `config.y
   `agent.conversation_loop: API call` lines (`latency=` field). Report p50/mean/p90 with the
   call count attached — a percentile over 40 calls and one over 400 are not the same claim.
 - **Cost**, cross-checked against argo rather than computed from a remembered rate card. Rate
-  cards drift; `GET /usage/breakdown?range=7d&metric=cost&dimension=model_norm&sources=hermes`
-  is the billed view. Current rates and the arithmetic are in *Rate cards* below, with the
-  caveat to re-verify them.
+  cards drift; `GET /usage/timeseries` is the billed view. Current rates and the arithmetic are
+  in *Rate cards* below, with the caveat to re-verify them.
 - **Tool-call outcome counts** — completed vs errored, split by tool.
 
 ### Comparing two models honestly

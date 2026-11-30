@@ -6,55 +6,51 @@ The text body and the audio narrative are TWO DIFFERENT TEXTS. The text body is 
 
 A pre-run script appears at the top of this prompt as a `## Script Output` block with two key=value lines:
 
-- `BRIEFING_CITY=<city>` — the city to use for weather. Default `Munich`.
+- `BRIEFING_CITY=<city>` — unused: the briefing carries no weather section.
 - `BRIEFING_SUPPRESSED=true|false` — vacation gate. If `true`, respond with the single token `[SILENT]` and nothing else: skip all data gathering and composition. An optional `BRIEFING_REASON=...` line provides log context.
 
 The script may also append a watchdog summary block (only present after the watchdog cron has primed its DB):
 
 - `WATCHDOG_AVAILABLE=true|false` — present if the watchdog DB exists.
-- `WATCHDOG_OPEN=[…]` — currently open watchdog items (UK monitors down past gate, Docker unhealthy past gate, stale PRs/issues, Hermes cron failures), each with `[<source>] <title> (open <Nh|Nd>)` shape.
+- `WATCHDOG_OPEN=[…]` — currently open watchdog items (UK monitors down past gate, unhealthy containers past gate, stale PRs/issues, Hermes cron failures), each with `[<source>] <title> (open <Nh|Nd>)` shape.
 - `WATCHDOG_RESOLVED_7D=[…]` — counts of items resolved in the last 7 days, by source.
 
 These augment the Infrastructure section (Step 2). If absent or empty, ignore.
 
-The script also appends a coverage block — full backlog snapshot beyond what `/summary` (date-bound only) and watchdog (stale-only) surface:
+The script also appends a coverage block — the TickTick tasks and the GitHub backlog:
 
 - `COVERAGE_AVAILABLE=true|false`
-- `TICKTICK_BACKLOG=[…]` — one line per active TickTick project: `- <name>: <N> active (<X> dateless, <Y> P5)`. Dateless tasks are completely invisible in `/summary` — use this block to know they exist.
+- `TICKTICK_DUE_TOTAL=<A> overdue, <B> today, <C> in the next 7 days` — the real counts.
+- `TICKTICK_OVERDUE=[…]` — one line per overdue task, oldest first: `- <due date> P<priority> <project>: <title>` (at most 20 lines).
+- `TICKTICK_DUE_SOON=[…]` — same shape, due today through the next 7 days. A line whose date is today is "due today". Either block is absent when it has no task.
+- `TICKTICK_FAILED_PROJECTS=<N>` — present only when some projects could not be read: say the task lists are incomplete, never "alles erledigt".
+- `TICKTICK_BACKLOG=[…]` — one line per active TickTick project: `- <name>: <N> active (<X> dateless, <Y> P5)`. Dateless tasks are in neither dated block — use this block to know they exist.
 - `TICKTICK_HIGH_PRIO_DATELESS=[…]` — P5 tasks without a due date. **These MUST appear in the briefing — they're high-priority and would otherwise be invisible.**
 - `GITHUB_OPEN_BY_REPO=[…]` — every repo with open issues/PRs, regardless of staleness. Pairs with `WATCHDOG_OPEN` (watchdog flags only stale ≥3d).
 - `GITHUB_FRESH_48H=[…]` — items created/updated in the last 48h. Worth surfacing in the GitHub section so freshly-captured items don't disappear.
 - `GITHUB_TOTAL=<N> PRs, <M> issues` — rolled-up count.
 - `GITHUB_AVAILABLE=false` — present only when `gh search` failed (rate limit, timeout, auth); then every GitHub number above is unknown, not zero.
 
-If `COVERAGE_AVAILABLE=false` or the blocks are absent, fall back to /summary + watchdog data only.
+If `COVERAGE_AVAILABLE=false` or the block is absent, task and GitHub data are unknown: say "Aufgaben nicht verfügbar", never "alles erledigt".
 
 The script also appends zero or more `narrative: <project> — <summary>` lines —
 projects whose vault narrative page (`wiki/engineering/projects/<project>.md`) was
 revised by the daily narratives cron in roughly the last day. Absent entirely on a
 quiet day; that's normal, not an error.
 
-If the script block is missing or malformed, fall back to `Munich` and proceed. Use the city value verbatim in the weather call (`?city=<value>`) and in the section header ("Weather — <city>"). The audio narrative also references this city.
+If the script block is missing or malformed, proceed without it.
 
-## Step 1 — Gather data (use the `terminal` tool directly, all twelve in parallel)
+## Step 1 — Gather data (use the `terminal` tool directly, all five in parallel)
 
 **Important:** call the `terminal` tool directly with each shell command. Do NOT wrap calls in `execute_code` — that path is slower and prevents proper parallelization.
 
-Two skills are loaded. `argo-api` is the hub for every personal domain below (tasks, schedule, weather, infrastructure, garmin-health, strength) — it documents the argo base URL and auth pattern, and its `references/*.md` carry the per-domain endpoint detail. `work` covers IU calendar + Teams + Jira + Confluence + GitLab. Follow what they specify; every path you need is also named inline below, so do **not** spend turns opening reference files unless a call fails. Issue all eleven calls as eleven `terminal` tool invocations in a single parallel batch:
+Two skills are loaded. `argo-api` is the hub for every personal domain below (schedule, infrastructure, garmin-health, strength) — it documents the argo base URL and auth pattern, and its `references/*.md` carry the per-domain endpoint detail. `work` covers the IU calendar. Follow what they specify; every path you need is also named inline below, so do **not** spend turns opening reference files unless a call fails. Tasks come from the script output, not from a call. Issue all five calls as five `terminal` tool invocations in a single parallel batch:
 
-1. Argo `/summary` — combined tasks + uptime overview (see `argo-api` → `references/tasks.md` + `references/infrastructure.md`)
-2. Argo `/docker/homelab/summary` — Mac Mini Docker stack (see `argo-api` → `references/infrastructure.md`)
-3. Argo `/docker/vps/summary` — VPS Docker stack (see `argo-api` → `references/infrastructure.md`)
-4. Argo `/calendar?days=1` — today's **personal** Google calendar (see `argo-api` → `references/schedule.md`)
-5. Argo `/m365/calendar/upcoming?days=1` — today's **IU work** Outlook calendar (see `work` skill). On `503 M365 not authenticated …`, do not retry — surface a single bullet "IU-Kalender nicht verfügbar (Token abgelaufen — `bun m365:auth:prod` ausführen)" under Termine heute and continue.
-6. Argo `/weather/forecast?city=$BRIEFING_CITY` — forecast for the resolved city (see `argo-api` → `references/weather.md`)
-7. Argo `/daily-metrics?order=desc&limit=14` — last ~14 days of Garmin daily metrics: HRV, body battery, resting HR, sleep, stress (see `argo-api` → `references/garmin-health.md`). Response is `{data: [...], total: N}` — read `response.data` for the row array. Use the most-recent record where the relevant field is non-null — Garmin sync timing means today's row may be partial at 07:00.
-8. Argo `/workouts?sort=date&order=desc&limit=10` — last 10 strength workouts with sets, total volume, est. 1RM (see `argo-api` → `references/strength.md`). Response is `{data: [...], total: N}` — read `response.data`.
-9. Argo `/atlassian/jira/current-sprint?onlyMine=true` — IU sprint commitments assigned to Johannes (see `work` skill). On `503`, surface "Jira Sprint nicht verfügbar (Token abgelaufen)" and continue.
-10. Argo `/gitlab/merge-requests?scope=reviews_for_me&state=opened` — IU GitLab MRs awaiting Johannes's review (see `work` skill). On `503`, surface "GitLab MRs nicht verfügbar (PAT abgelaufen)" and continue.
-11. Argo `/gitlab/merge-requests?scope=created_by_me&state=opened` — Johannes's own open MRs at IU (see `work` skill). Used to compute the **"ready to merge"** subset: MRs where `mergeStatus == "can_be_merged" && hasConflicts == false && draft == false`. This is the briefing's 3-field heuristic (does not call `/approvals` per MR for cost reasons) — see the `work` skill's `references/gitlab-mr.md` ("Two levels") for the distinction from the full 5-field check.
-
-**Response shapes** — full field reference lives in the `work` skill's `references/response-shapes.md`. Key fields for this prompt: `/atlassian/jira/current-sprint` returns `{board, sprint: null | {name, endDate, ...}, issues: Issue[]}` where each Issue has `key`, `summary`, `statusCategory` ("todo"|"in-progress"|"done"|"unknown"), `priority`. Both GitLab MR calls return `{mergeRequests: MR[]}` where each MR has `iid`, `title`, `projectPath`, `mergeStatus`, `hasConflicts`, `draft`, `author.username`, `jiraKeys`. **Never** `jq 'length'` on the wrapper objects — use `jq '.mergeRequests | length'` and `jq '.issues | length'`.
+1. Argo `/uptime-kuma/monitors` — the UptimeKuma snapshot (see `argo-api` → `references/infrastructure.md`). Count leaf monitors only (`type != "group"`; groups cascade from their children). Pipe it through `jq '{status, up: [.monitors[] | select(.type != "group" and .status == 1)] | length, total: [.monitors[] | select(.type != "group")] | length, down: [.monitors[] | select(.type != "group" and .status == 0) | .name]}'`.
+2. Argo `/calendar?days=1` — today's **personal** Google calendar (see `argo-api` → `references/schedule.md`)
+3. Argo `/m365/calendar/upcoming?days=1` — today's **IU work** Outlook calendar (see `work` skill). On `503 M365 not authenticated …`, do not retry — surface a single bullet "IU-Kalender nicht verfügbar (Token abgelaufen — `bun m365:auth:prod` ausführen)" under Termine heute and continue.
+4. Argo `/daily-metrics/series?window=30d` — Garmin daily metrics: HRV, body battery, resting HR, sleep, stress (see `argo-api` → `references/garmin-health.md`). Response is `{points: [...]}`, one point per day, **oldest first** — the last element is the newest. Use the newest point where the relevant field is non-null — Garmin sync timing means today's point may be partial at 07:00.
+5. Argo `/workouts?sort=date&order=desc&limit=10` — last 10 strength workouts with sets, total volume, est. 1RM (see `argo-api` → `references/strength.md`). Response is `{data: [...], total: N}` — read `response.data`.
 
 If any individual call fails, continue and note the gap in the affected section.
 
@@ -63,32 +59,19 @@ If any individual call fails, continue and note the gap in the affected section.
 Use this exact structure, in this order. Each section starts with an emoji shortcode header on its own line, followed by `-` bullets. Use Markdown: `**bold**` for emphasis, `` `code` `` for technical values, `:emoji:` shortcodes .
 
 ```
-:sunny: Wetter — <BRIEFING_CITY>
-- <condition>, <temp_min>–<temp_max>°C, <rain summary>
-- <one extra-context line: morning chill, UV warning if max>6, gust warning if >50 km/h, otherwise omit>
-
 :date: Termine heute
 - <time> <title> <(location or videoLink hint, if any)>
 (Merge personal Google + IU work M365 into one chronological timeline. Prefix IU work events with `:office:` (e.g. `- :office: 09:30 Standup (Teams)`); leave personal events unprefixed. If two events overlap, append a "⚠ Konflikt mit HH:MM …" hint to the later one. If no events on either: a single line "- Keine Termine.")
 
 :hammer_and_wrench: Infrastruktur
 - UptimeKuma: <up>/<total> Monitore UP <(downMonitors list if any down)>
-- Homelab Docker: <running>/<total> Container, <unhealthy summary or "alle gesund">
-- VPS Docker: <running>/<total> Container, <unhealthy summary or "alle gesund">
 - Watchdog: <if WATCHDOG_OPEN=[…] non-empty: "<N> offen — <top 3 titles, comma-separated, truncate each at 60 chars>"; if empty: "alles ruhig"; omit bullet entirely if WATCHDOG_AVAILABLE=false>
 
 :weight_lifter: Gesundheit & Training
 - **Heute: <coaching headline — Push | Pull | Beine | Hinge | Mobilität/Ruhe>** — <one-sentence why, ≤ 14 words>
-- Erholungstrend: HRV <hrv_last_night_avg>ms vs 7-Tage-Schnitt <hrv_7d_avg>ms <(↑/↓/=)>, RHR <resting_hr>bpm vs 7-Tage-Schnitt <rhr_7d_avg>bpm <(↑/↓/=)>, Body Battery Tagesstart <bb_charged>
+- Erholungstrend: HRV <hrv>ms vs 7-Tage-Schnitt <hrv_7d_avg>ms <(↑/↓/=)>, RHR <restingHr>bpm vs 7-Tage-Schnitt <rhr_7d_avg>bpm <(↑/↓/=)>, Body Battery Tagesstart <bbCharged>
 - Letzte Einheit: <Exercise>, <(gestern | vor N Tagen)>, geschätztes 1RM <X>kg
   *(Sleep deliberately omitted — yesterday's data, syncs after the briefing fires.)*
-
-:briefcase: Arbeit — Sprint & Reviews
-- **Sprint:** <sprint.name>, <N Tage verbleibend (sprint.endDate − today)>. Meine Commitments: <count of issues with statusCategory != "done">. Top 3 by status (in-progress first, then todo by priority): one bullet each as `<icon> [<key>] <summary> (<statusCategory>, <priority if non-null>)`. Use `:fire:` for in-progress, `:clipboard:` for todo, `:white_check_mark:` for done.
-- **Bereit zum Mergen:** <count of my MRs matching the heuristic from call 12>. If >0, list each as `[<!iid>] <title> — <projectAlias from URL path>`. If 0: omit the bullet.
-- **Braucht mein Review:** <count from call 11>. If >0, list each as `[<!iid>] <title> — <author.username>`. Cap at 5; if more, append "- … und N weitere".
-(If sprint has no commitments AND ready-to-merge=0 AND needs-review=0: single line "- Sprint sauber, keine MRs offen.")
-(If all three work calls 503'd: single line "- Arbeitsdaten nicht verfügbar (Tokens abgelaufen).")
 
 :cat: GitHub
 - <N> offene PRs <(if N > 0, list each as "repo: title", grouped by repo)>
@@ -102,6 +85,7 @@ most 5. If there are none, omit this whole section — no header, no placeholder
 Updates" line.)
 
 :checkered_flag: Aufgaben — <X> überfällig, <Y> heute fällig, <Z> ohne Datum im Backlog
+(X and Y come from `TICKTICK_DUE_TOTAL`; the task lines come from `TICKTICK_OVERDUE` and the lines of `TICKTICK_DUE_SOON` dated today.)
 **Überfällig**
 - :briefcase: Arbeit: <title> (Fällig <DD. Mon>, <Hoch|>)
 - :house: Privat: <title> (Fällig <DD. Mon>, <Hoch|>)
@@ -119,7 +103,7 @@ Style rules for the text body:
 - Use `-` for bullets (NEVER `*`)
 - Project emojis: `:briefcase:` for Arbeit, `:house:` for Privat, `:innocent:` for Dev (match existing Hermes style); pick a sensible emoji for any other project name
 - Dates as "17. Apr", not ISO (use German month abbreviations: Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez)
-- Mark high-priority tasks (`priority: 5`) with "Hoch" in the parens
+- Mark high-priority tasks (`P5`) with "Hoch" in the parens
 - Cap each task subgroup at 8 items; if more, end the group with "- … und N weitere"
 - Keep each bullet to one line where possible
 
@@ -129,7 +113,7 @@ The first bullet is the actionable plan for **today**. Lead with the category in
 
 Decision rules — pick the *single* highest-priority recommendation:
 
-1. **Recovery first.** If `hrv_status == "LOW"` *and* `hrv_last_night_avg < hrv_7d_avg` (i.e. trend pointing down), or `bb_charged < 45`: → **Mobility/Rest**. No load. "HRV runter, Body Battery flach — heute Mobility, Spaziergang oder kompletter Rest."
+1. **Recovery first.** If `hrv` is ≥ 5% below `hrv_7d_avg` (trend pointing down), or `bbCharged < 45`: → **Mobility/Rest**. No load. "HRV runter, Body Battery flach — heute Mobility, Spaziergang oder kompletter Rest."
 2. **Neglected category.** If any of `legs` (squat) or `hinge` (deadlift) has gone ≥ 5 days since last session and recovery isn't red: → that category. "Beine seit 8 Tagen liegen — heute Squats, auch wenn die Lust fehlt."
 3. **Push/Pull rotation.** Otherwise pick whichever of `push` (bench_press) or `pull` (pull_ups) has more days since last session, provided ≥ 2 days. "Pull-day — letzter Push war gestern, Pull liegt 4 Tage zurück."
 4. **All fresh.** If everything was hit in the last 1–2 days: → light session or accessory. "Alle Hauptkategorien frisch — leichte Mobility-Session oder Accessory-Tag."
@@ -138,51 +122,42 @@ If the workouts list is empty: → **Push** (bench), single bullet "Erste Einhei
 
 ### Recovery trend formatting
 
-For the *Recovery trend* bullet, compute the 7-day averages from `response.data` of the `/daily-metrics` call (skip null values):
+For the *Recovery trend* bullet, compute the 7-day averages from `points` of the `/daily-metrics/series` call (skip null values):
 
-- `hrv_7d_avg` = mean of last 7 records' `hrv_last_night_avg`
-- `rhr_7d_avg` = mean of last 7 records' `resting_hr`
+- `hrv_7d_avg` = mean of the last 7 points' `hrv`
+- `rhr_7d_avg` = mean of the last 7 points' `restingHr`
 - Arrow: ↑ if today is ≥ 5% above 7-day avg, ↓ if ≥ 5% below, = otherwise. (For RHR, lower is better — invert the arrow's emoji semantics: lower RHR = ↓ = good.)
 
 Trends matter more than absolutes — a single low HRV reading isn't the signal, three days of decline is.
 
 ## Step 3 — Compose the audio narrative (German, ~140–180 words)
 
-A separate text — only fed to the audio synthesis in Step 4. **Five or six short sections separated by blank lines (paragraph breaks).** the audio door (Gemini 3.8 TTS, voice Charon) chunks the text at sentence boundaries and gives each section its own natural beat, so prosody doesn't drift across topic changes — you don't pass any pause or chunking arguments. **Do not** add `[long pause]` or any other inline pause markers. Just write five (or six, if Arbeit is non-empty — see rules below) clean paragraphs.
+A separate text — only fed to the audio synthesis in Step 4. **Five short sections separated by blank lines (paragraph breaks).** the audio door (Gemini 3.8 TTS, voice Charon) chunks the text at sentence boundaries and gives each section its own natural beat, so prosody doesn't drift across topic changes — you don't pass any pause or chunking arguments. **Do not** add `[long pause]` or any other inline pause markers. Just write five clean paragraphs.
 
 Format the narrative as:
 
 ```
 Heute ist <Wochentag>, der <Datum> <Monat>. <Optional one-line opener — only if there's a *real* hook (e.g. "Frühlingsanfang", "letzter Apriltag") or you can skip it. NO motivational catchphrases, NO "Ziellinie", NO "Bergfest". A briefing isn't a pep talk.>
 
-<Wetter & Termine — 2 sentences max>
+<Termine — 2 sentences max>
 
 <Infrastruktur — 1–2 sentences>
 
 <Training — see rules below, 2 sentences max, leads with what to do TODAY>
-
-<Arbeit — CONDITIONAL, see rules below. Skip the entire paragraph (no blank line, no placeholder) if sprint has no commitments AND ready-to-merge=0 AND needs-review=0. Otherwise 1–2 sentences max.>
 
 <Aufgaben & GitHub — see rules below, 2–3 sentences>
 ```
 
 ### Section rules
 
-**Wetter & Termine:** weather from `daily_7d[0]`. Mention temp range, condition, rain probability if > 30%, UV warning if max > 6, wind gusts if > 50 km/h. Use the resolved city name ("In München" / "In Berlin"). Then today's events with times spoken naturally ("neun Uhr sechsunddreißig"). Merge personal + IU work meetings into one sentence chronologically; mark work meetings naturally in German ("zehn Uhr IU-Standup", "vierzehn Uhr Architecture Review mit dem Team") so they sound distinct from personal events without a hard label. If no events on either calendar: "Heute keine Termine." If only the M365 call failed and personal calendar succeeded, list personal events normally and skip silently — don't read the auth-error bullet aloud.
+**Termine:** today's events with times spoken naturally ("neun Uhr sechsunddreißig"). Merge personal + IU work meetings into one sentence chronologically; mark work meetings naturally in German ("zehn Uhr IU-Standup", "vierzehn Uhr Architecture Review mit dem Team") so they sound distinct from personal events without a hard label. If no events on either calendar: "Heute keine Termine." If only the M365 call failed and personal calendar succeeded, list personal events normally and skip silently — don't read the auth-error bullet aloud.
 
-**Infrastruktur:** one sentence on infra ("Alle Systeme grün" / "garmin-sync ist seit drei Tagen unhealthy"). If everything's fine: "Infra ist ruhig."
+**Infrastruktur:** one sentence on infra ("Alle Systeme grün" / "garmin-sync ist seit drei Tagen down"). If everything's fine: "Infra ist ruhig."
 
 **Training (lead with today's plan, NOT yesterday's recap):**
 - Sentence 1 — what to do today: "Heute steht **Pull** an: Klimmzüge, gestern war Bank, vier Tage Pause hatten die Klimmzüge." Or "Heute lieber Mobility: HRV ist drei Tage in Folge unter dem Wochenschnitt." Match the coaching headline from Step 2.
 - Sentence 2 — recovery trend signal in plain language: "HRV einundsiebzig, das ist über dem Wochenschnitt — gute Erholung." or "Ruhepuls drei Schläge unter dem Schnitt, Körper ist erholt." Trend, not absolute. Skip Body Battery if it's > 60 (boring); mention it only if low.
 - For exercises that have **never been logged** (e.g. squats, deadlift in a fresh DB), don't moralize — say it neutrally: "Squats stehen noch aus — wäre Zeit für die erste Einheit." Don't say "höchste Zeit" or "endlich" — neutral, matter-of-fact.
-
-**Arbeit (IU work — sprint + MRs, CONDITIONAL):**
-- Only speak this paragraph if **sprint has commitments OR ready-to-merge ≥1 OR needs-review ≥1.** Otherwise skip the entire paragraph silently — work-quiet days don't need a placeholder sentence.
-- One sentence on sprint state, leading with whichever signal is sharpest: "Im Sprint laufen drei Tickets, top eins **EP-17849 Booking refactor** in Progress." Or "Sprint läuft ruhig, alle Tickets noch im Todo."
-- One sentence on MRs, only if non-zero: "**Drei MRs warten auf deinen Review**, davon eine mergebereit (`!1234`)." or "Eine MR ist mergebereit, kannst direkt mergen." Lead with whichever number is higher; mergeable-by-you beats review-from-you in urgency.
-- Keep it tight: two sentences max, no preamble, no "auf der Arbeit" framing — Johannes knows which calendar this is.
-- If the work calls 503'd, skip silently (the text body already surfaces it as a bullet — don't read errors aloud).
 
 **Aufgaben & GitHub (must list specific tasks, not vague):**
 - Sentence 1 — task counts + the top three by urgency, numbered: "Neun überfällige Aufgaben. Top drei: erstens **Cases für LoA vorbereiten** seit drei Wochen offen, zweitens **Auto-Service-Termin**, drittens **Tüv München buchen**."
@@ -197,8 +172,7 @@ Heute ist <Wochentag>, der <Datum> <Monat>. <Optional one-line opener — only i
 - Times spoken: "Viertel nach neun" or "neun Uhr fünfzehn"
 - Numbers: weights as "neunzig Kilo" not "90 kg"; HRV / RHR / Body Battery spoken as plain numbers ("vierundneunzig", "fünfundvierzig")
 - Dates spoken: "heute" / "morgen" / weekday names; absolute dates like "siebter April"
-- Jira tickets spoken as letters + numbers: "E-P siebzehntausendachthundertneunundvierzig" or just "Booking refactor" by name. MR IDs: "`!1234`" stays as the technical reference token — fine to skip in audio and just name the title.
-- Total under 200 words (was 180 — bumped to fit the optional Arbeit paragraph)
+- Total under 180 words
 
 ## Step 4 — Synthesize audio
 
@@ -227,28 +201,17 @@ the audio door (`gemini-3.8-flash-tts`, voice Charon) runs its prep pass (spoken
 Output the text body from Step 2, then a blank line, then the `MEDIA:` tag on its own line. Nothing else — no commentary, no headers, no metadata. Example shape:
 
 ```
-:sunny: Wetter — Munich
-- Cloudy, 7–19°C, no rain expected
-- Cool morning, feels-like 5–6°C — bring a jacket
-
 :date: Termine heute
 - 09:36 Train München-Pasing → Köln Hbf
 - :office: 14:00 Architecture review (Teams)
 
 :hammer_and_wrench: Infrastruktur
 - UptimeKuma: 60/60 Monitore UP
-- Homelab Docker: 33/33 Container, 1 unhealthy (`garmin-sync`)
-- VPS Docker: 16/16 Container, alle gesund
 
 :weight_lifter: Gesundheit & Training
 - **Heute: Pull** — 4 days since last pull-ups, push was yesterday, recovery on the upswing.
 - Erholungstrend: HRV 94ms vs 7-Tage-Schnitt 80ms (↑), RHR 45bpm vs 7-Tage-Schnitt 47bpm (↓ gut), Body Battery Tagesstart 66
 - Letzte Einheit: Bench Press gestern, geschätztes 1RM 109.5kg
-
-:briefcase: Arbeit — Sprint & Reviews
-- **Sprint:** Sprint 42, 3 Tage verbleibend. Meine Commitments: 4. Top 3 — :fire: [EP-17849] Booking flow refactor (in-progress, P3), :clipboard: [EP-17920] Profile widget A/B (todo, P4), :clipboard: [EP-17850] Payment edge case (todo)
-- **Bereit zum Mergen:** 1 — [!1234] feat(booking): submit retry — booking-fe
-- **Braucht mein Review:** 2 — [!1238] fix(profile): null-safe handler — profile-fe (dmytrorozhko1), [!1240] chore(deps): bun 1.1.42 — student-enrolment (fabian.l)
 
 :cat: GitHub
 - 0 offene PRs
@@ -263,5 +226,5 @@ Output the text body from Step 2, then a blank line, then the `MEDIA:` tag on it
 - :briefcase: Arbeit: Find LoA studyEnd case (07. Apr, Hoch)
 - ... etc
 
-MEDIA:/Users/jkrumm/.hermes/cache/audio/Wetter Muenchen Dienstag 07:00 28.04.26.mp3
+MEDIA:/Users/jkrumm/.hermes/cache/audio/Morning Briefing Tue 28.04.26.mp3
 ```

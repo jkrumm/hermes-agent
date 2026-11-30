@@ -42,8 +42,8 @@ FACTORY_READ_TOKEN=op://mini/software-factory/FACTORY_READ_TOKEN
 # FACTORY_TOKEN for that one command. The owner's FACTORY_TOKEN never goes in this file.
 FACTORY_SIGNAL_TOKEN=op://mini/software-factory/FACTORY_SIGNAL_TOKEN
 
-# Argo API (formerly homelab API) — single integration layer for TickTick, Gmail,
-# Calendar, Docker, UptimeKuma. Base URL: https://argo.jkrumm.com/api
+# Argo API (formerly homelab API) — single integration layer for TickTick,
+# Calendar, UptimeKuma. Base URL: https://argo.jkrumm.com/api
 # (env var name HOMELAB_API_KEY kept for shell/cron compatibility)
 HOMELAB_API_KEY=op://common/api/SECRET
 

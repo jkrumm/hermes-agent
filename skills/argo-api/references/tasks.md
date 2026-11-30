@@ -1,6 +1,6 @@
 # Task Management (TickTick)
 
-Query, create, update, and complete tasks in TickTick.
+Query, create and delete tasks in TickTick. No route updates or completes a task: say so and let Johannes do it in TickTick. Deleting is not completing — delete only when he asks to delete.
 
 **Base URL:** `https://argo.jkrumm.com/api`
 **Auth:** `Authorization: Bearer $HOMELAB_API_KEY`
@@ -16,22 +16,18 @@ curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api
 # Get tasks for a specific project
 curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/ticktick/projects/{projectId}/data"
 
-# Overdue + due-soon tasks (from /summary, includes project names)
-curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/summary" | jq '.ticktick'
+# Overdue + due-soon tasks (next 7 days) across all projects
+curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/ticktick/projects" \
+  | jq -r '.data[] | select(.closed != true) | "\(.id)\t\(.name)"' \
+  | while IFS=$'\t' read -r id name; do
+      curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/ticktick/projects/$id/data" \
+        | jq -r --arg n "$name" --arg until "$(date -v+7d +%F)" '.data.tasks[]? | select(.status == 0 and .dueDate != null and .dueDate[:10] <= $until) | "\(.dueDate[:10]) P\(.priority) \($n): \(.title)  [\(.projectId) \(.id)]"'
+    done | sort
 
 # Create a task — full body: title!, projectId?, dueDate?, priority?, content?, startDate?, isAllDay?
 curl -s -X POST -H "Authorization: Bearer $HOMELAB_API_KEY" -H "Content-Type: application/json" \
   -d '{"title":"Task title","projectId":"inbox","dueDate":"2026-04-20","priority":3,"content":"longer notes here"}' \
   "https://argo.jkrumm.com/api/ticktick/tasks"
-
-# Update a task — same body fields as create
-curl -s -X POST -H "Authorization: Bearer $HOMELAB_API_KEY" -H "Content-Type: application/json" \
-  -d '{"title":"Updated title","priority":5,"content":"updated notes"}' \
-  "https://argo.jkrumm.com/api/ticktick/tasks/{taskId}"
-
-# Complete a task
-curl -s -X POST -H "Authorization: Bearer $HOMELAB_API_KEY" \
-  "https://argo.jkrumm.com/api/ticktick/projects/{projectId}/tasks/{taskId}/complete"
 
 # Delete a task
 curl -s -X DELETE -H "Authorization: Bearer $HOMELAB_API_KEY" \
@@ -43,18 +39,16 @@ curl -s -X DELETE -H "Authorization: Bearer $HOMELAB_API_KEY" \
 ## Workflow
 
 **"What are my tasks?" / "What's due?"**
-→ Call `/summary` first — it returns `overdue` and `dueSoon` (next 7 days) with project names already resolved
-→ Only call `/ticktick/projects` + `/ticktick/projects/{id}/data` if full project listing is needed
+→ Run the due-tasks loop above; lines dated before today are overdue
+→ Only list whole projects if a full listing is needed
 
 **"Add a task" / "Remind me to..."**
 → POST to `/ticktick/tasks` with at minimum `title`
 → Use `projectId: "inbox"` if no project specified
 → Always use `YYYY-MM-DD` for dates
 
-**"Mark X as done"**
-→ Need both `projectId` and `taskId`
-→ `/summary` gives `taskId` and `projectName` but NOT `projectId` — call `/ticktick/projects` to resolve the name to an ID
-→ POST to `/ticktick/projects/{projectId}/tasks/{taskId}/complete`
+**"Mark X as done" / "move it to Friday"**
+→ Not possible through the API: name the task and its project so he can do it in TickTick
 
 ---
 
@@ -75,7 +69,7 @@ curl -s -X DELETE -H "Authorization: Bearer $HOMELAB_API_KEY" \
 | `2` | Completed |
 
 ### Dates
-- Always use `YYYY-MM-DD` format when creating or updating tasks
+- Always use `YYYY-MM-DD` format when creating tasks
 - API returns dates in `YYYY-MM-DD` format
 - `dueDate` — when the task is due
 - `startDate` — optional, when to start working on it
@@ -90,5 +84,5 @@ curl -s -X DELETE -H "Authorization: Bearer $HOMELAB_API_KEY" \
 
 - **Today's tasks:** Group by project, show title + due date + priority (if set). Lead with overdue items.
 - **Task created:** Confirm title, project, and due date in one line
-- **Quick overview:** Use `/summary` ticktick data — it already groups overdue vs due-soon
+- **Quick overview:** group the due-tasks loop output into overdue vs due-soon
 - **Don't list closed projects** — filter by `closed: false` if listing projects

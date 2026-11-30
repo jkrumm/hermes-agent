@@ -38,47 +38,31 @@ The prompt is kept as a separate `.prompt.txt` file (sibling to this doc) so it 
 
 Every weekday at 07:00 a fresh Hermes session:
 
-1. Pre-run script (`briefing-context.py`) emits `BRIEFING_CITY=…` + `BRIEFING_SUPPRESSED=true|false` from `briefing-state.json`. On vacation the agent short-circuits with `[SILENT]`.
-2. Fires 11 parallel curls/`gh` calls — `/summary`, both Docker summaries, personal calendar, **IU work calendar (`/m365/calendar/upcoming`)**, weather (city from script), `/daily-metrics` (Garmin), `/workouts` (strength), open PRs, open issues
-3. Composes a structured Markdown body (English, emoji-headed sections, bullet lists) — including a `:weight_lifter: Health & Training` section with last workout, recovery (HRV / Body Battery / resting HR), brief sleep, and a synthesized coaching line
-4. Composes a separate German narrative (~150–200 words, conversational, four paragraphs incl. *Körper & Training*)
+1. Pre-run script (`briefing-context.py`) emits `BRIEFING_CITY=…` (unused by the prompt) + `BRIEFING_SUPPRESSED=true|false` from `briefing-state.json`, then the `briefing-coverage.py` block (dated and dateless TickTick tasks, GitHub backlog) and project narratives. On vacation the agent short-circuits with `[SILENT]`.
+2. Fires 5 parallel calls — `/uptime-kuma/monitors`, personal calendar, **IU work calendar (`/m365/calendar/upcoming`, the only work signal)**, `/daily-metrics/series` (Garmin), `/workouts` (strength)
+3. Composes a structured German Markdown body (emoji-headed sections, bullet lists) — including a `:weight_lifter: Gesundheit & Training` section with recovery trend, last workout and a synthesized coaching line
+4. Composes a separate German narrative (under 180 words, five paragraphs)
 5. Calls TTS on the narrative → MP3 + `MEDIA:` tag
 6. Returns the structured text body + `MEDIA:` tag — the delivery surface gets both text and audio attachment
 
 ## Tone & Format
 
-**Text body (Markdown, English):**
-- Sections: Weather → Schedule → Infrastructure → Health & Training → GitHub → Tasks
-- Emoji shortcode headers (`:sunny:`, `:date:`, `:hammer_and_wrench:`, `:weight_lifter:`, `:octocat:`, `:checkered_flag:`)
+**Text body (Markdown, German):**
+- Sections: Termine → Infrastruktur → Gesundheit & Training → GitHub → Projekte → Aufgaben
+- Emoji shortcode headers (`:date:`, `:hammer_and_wrench:`, `:weight_lifter:`, `:cat:`, `:robot_face:`, `:checkered_flag:`)
 - Bullet lists with `-`, project emojis for tasks (`:briefcase:`, `:house:`, `:innocent:`)
-- Concise: short dates ("Apr 17"), one-line bullets where possible
+- Concise: short dates ("17. Apr"), one-line bullets where possible
 
 **Audio narrative (German, separate text — only fed to TTS):**
 - Warm conversational, no greeting / no name
-- Four paragraphs: Wetter+Termine, Infrastruktur, **Körper+Training**, Aufgaben+GitHub
+- Five paragraphs: Auftakt, Termine, Infrastruktur, **Körper+Training**, Aufgaben+GitHub
 - Times spoken naturally ("Viertel nach neun"); weights spelled out ("neunzig Kilo")
-- ~150–200 words / ~70–90s spoken
+- under 180 words
 
 ## Iteration Notes
 
 - Default language is German. Switch to English by editing the prompt if preferred.
 - If the briefing feels too long, ask the agent to keep it under 60s spoken (~150 words).
-- Weather city is Munich (skill default). See **Optional: location + vacation state** below for the planned override mechanism.
-- For now, no email digest in the morning briefing — keep it focused. Add later if useful.
-
-## Validation (2026-04-28)
-
-Tested via the `/hermes-validate` flow — sent the prompt to `#hermes` as a one-shot message and read the session JSONL trace.
-
-| Metric | Result |
-|-|-|
-| `time` | 87.5s (target <90s) |
-| `api_calls` | 3 (target ≤5) |
-| Tool pattern | 3 parallel `terminal` curls → `terminal` TTS script (`gemini-3.8-flash-tts`, since 2026-10-25; was `text_to_speech`) → final response |
-| Output | German narrative, ~165 words, single `MEDIA:` tag |
-| Skills routed | `tasks` + `schedule` + `weather` via SOUL.md (no skill misroutes) |
-
-Two prompt tweaks landed during iteration: use `daily_7d[0]` for the weather (so the 07:00 forecast isn't biased by the API-pull moment) and cap the task list at 5 with a spillover phrase. Both reflected in `morning-briefing.prompt.txt`.
 
 ## Location + vacation state
 
@@ -91,10 +75,9 @@ Two files in `scripts/` here:
   - `BRIEFING_SUPPRESSED=true` + `BRIEFING_REASON=...` (vacation active)
   - If the state file is missing entirely, emits `BRIEFING_CITY=Munich` + `BRIEFING_SUPPRESSED=false` and continues.
 
-The cron job is wired with `--script briefing-context.py`. The prompt's *Step 0* tells the agent to read `## Script Output`, pass the city to `/weather/forecast?city=<value>`, and short-circuit with `[SILENT]` when suppressed.
+The cron job is wired with `--script briefing-context.py`. The prompt's *Step 0* tells the agent to read `## Script Output` and short-circuit with `[SILENT]` when suppressed.
 
 Workflow:
-- Working remote in Berlin: edit `briefing-state.json` locally → set `"city": "Berlin"`. Save. Briefing auto-uses Berlin weather. Reset to Munich when back. **No commit needed.**
 - Vacation 5–15 May: set `"vacation_until": "2026-05-15"`. Briefing skips until 16 May, then auto-resumes. **No commit needed.**
 - For one-off skips, `hermes cron pause <id>` is simpler — no state file edit needed.
 
@@ -102,7 +85,7 @@ Workflow:
 
 The two data sources are siloed:
 
-- **Garmin daily metrics** (`/daily-metrics`) capture sleep, HRV, body battery, stress, resting HR, `vigorous_intensity_min`, `moderate_intensity_min`. Sync is overnight + on-demand from the watch — at 07:00 last night's sleep score is often missing (use the most-recent non-null value).
+- **Garmin daily metrics** (`/daily-metrics/series`) capture sleep, HRV, body battery, stress, resting HR, `vigorousIntensityMin`, `moderateIntensityMin`. Sync is overnight + on-demand from the watch — at 07:00 last night's sleep score is often missing (use the most-recent non-null value).
 - **Strength workouts** (`/workouts`) are manually logged via the argo API. Exercises are pinned to four categories (`push`, `pull`, `legs`, `hinge`). No row-level link to a Garmin activity.
 - Garmin's auto-detection rarely catches strength sessions as `vigorous_intensity_min` — a bench press session shows up as 0 vigorous minutes if the watch wasn't started in Strength mode.
 

@@ -73,9 +73,9 @@ across many monitors at once — can start with one HTTP monitor and cascade to
   critically the socket proxy). Each recreated container gets a **new bridge
   IP**; UptimeKuma has old ones hardcoded — both its Docker-type monitors
   (proxy IP) and HTTP-type monitors that target container IPs directly.
-- **Key diagnostic signal:** `status` shows Docker counts all-healthy
-  (argo talks to Docker directly, not through the stale-IP proxy) while
-  UptimeKuma reports a growing down count. That mismatch *is* the diagnosis —
+- **Key diagnostic signal:** `containers homelab` (SSH, not through the
+  stale-IP proxy) shows everything running and healthy while `status`
+  reports a growing down count. That mismatch *is* the diagnosis —
   don't chase a real outage.
 - **Verb:** `restart-kuma --why "docker bridge IP cascade" --confirm` — clears
   the stale client pool immediately; down count should hit 0 within 2–3 min.
@@ -144,31 +144,7 @@ Watchtower's own log shows a nil-pointer panic on the same run.
   through must never be a Watchtower update target. Flag it as a `vps` repo
   fix, don't patch it live.
 - **Not the same as:** the homelab bridge-IP cascade (containers healthy,
-  UptimeKuma stale) or VPS endpoint unreachability from argo (below) — here
-  the proxy is genuinely down.
-
----
-
-## VPS Docker endpoint intermittently unreachable
-
-**Trigger:** `/docker/vps/*` returns a typo-style error, an empty 200, or a
-timeout, while UptimeKuma shows the actual VPS services healthy.
-
-**Since 2026-10-30 this is the standing state, not an incident:** Argo runs on the
-Mac mini and cannot reach the VPS Docker half yet (known gap), so `/docker/vps/*`
-and `dockerVps` in `/summary` always answer an error. Restarting the VPS proxy
-does not change that; use UptimeKuma and `hermes-ops.sh` (SSH) for VPS state.
-
-- **Root cause:** the VPS `docker-socket-proxy` is unreachable — a monitoring
-  gap, not a service outage. The application containers are almost always
-  fine.
-- **Diagnostic order:** `status` first (a `dockerVps` error is the canary),
-  then trust `monitors` over the Docker endpoint — UptimeKuma probes the real
-  service ports, not the socket proxy.
-- **Don't retry the endpoint repeatedly** — it won't self-heal without a
-  container restart. `restart vps docker-socket-proxy --why "..." --confirm`
-  is the fix if genuinely needed; otherwise report "Docker API unreachable,
-  but all services healthy via UptimeKuma" and move on.
+  UptimeKuma stale) — here the proxy is genuinely down.
 
 ---
 
@@ -360,14 +336,13 @@ either the verb doesn't cover the shape you need, or (see the last bullet)
   the monitor stays DOWN until the NEXT beat (up to a full interval). Not a
   broken pusher — wait for the next beat instead of restarting or re-syncing.
 - **Argo runs on the Mac mini** (since 2026-10-30), not the VPS, so a VPS
-  outage no longer takes it down; the VPS Docker half (`/docker/vps/*`) is
-  unreachable from there anyway (known gap) and answers an error. When argo
-  itself is unreachable, suspect the mini — `hermes-ops.sh status` failing
-  then IS the diagnostic, not a broken API. `kuma-db` still works (it reads the homelab-side kuma DB directly), so
+  outage does not take it down. When argo itself is unreachable, suspect the
+  mini — `hermes-ops.sh status` failing then IS the diagnostic.
+  `containers`, `logs` and `kuma-db` still work (they go over SSH), so
   fall back to `kuma-db heartbeats <id>` / `kuma-db monitor-config` to date
-  the outage window. An unauthenticated `curl .../api/summary` returning
-  `401` means argo is back up (auth required, not unreachable); `000`/timeout
-  means still down.
+  the outage window. An unauthenticated `curl .../api/uptime-kuma/monitors`
+  returning `401` means argo is back up (auth required, not unreachable);
+  `000`/timeout means still down.
 
 ---
 
@@ -416,10 +391,10 @@ live there.
   final manifest digest fine.
 - **Diagnosis:** `logs vps rollhook` → the 502ed digest is a different sha
   than the one that later GETs 200; then `containers vps` → the service's
-  container was recreated (fresh `startedAt`, `restartCount: 0`) running the
+  container was recreated (a fresh, steady uptime) running the
   **alert's image tag** — that's the self-resolve signal.
 - **Verb:** none needed once recreated healthy. Verify image tag == alert tag
-  and `restartCount: 0`, then close.
+  and a steady uptime, then close.
 - **Escalate only if:** the container stays on the old tag after a retry
   window (~5 min), or the 502 pattern recurs across several deploys (then
   investigate Cloudflare→origin timeouts / zot storage, don't keep re-deploying).

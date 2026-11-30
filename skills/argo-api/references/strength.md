@@ -15,10 +15,6 @@ Recovery inputs (HRV, RHR, sleep, training-load, ACWR) come from the `garmin-hea
 curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" \
   "https://argo.jkrumm.com/api/workouts?sort=date&order=desc&limit=5"
 
-# Single workout with sets + computed e1RM per set
-curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" \
-  "https://argo.jkrumm.com/api/workouts/123"
-
 # Per-exercise summary (currentE1RM, bestE1RM, volume, trends)
 curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" \
   "https://argo.jkrumm.com/api/workouts/summary/strength"

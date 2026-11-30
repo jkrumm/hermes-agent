@@ -14,8 +14,8 @@ For lifting sessions, strength sets, and the Strength analytics suite (`/workout
 # Most-recent recovery snapshot — single weighted score
 curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/recovery"
 
-# Last 7+ days of daily metrics (HRV, sleep, RHR, body battery, stress)
-curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/daily-metrics?order=desc&limit=14"
+# Daily metrics per day (HRV, sleep, RHR, body battery, stress), oldest first
+curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/daily-metrics/series?window=30d"
 
 # Latest-day summary snapshot
 curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/daily-metrics/summary"
@@ -39,7 +39,7 @@ curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api
 curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/weight-log/summary"
 
 # Weight time-series for a range
-curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/weight-log/series?dateFrom=2026-01-01"
+curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" "https://argo.jkrumm.com/api/weight-log/series?from=2026-01-01"
 
 # Add weight entry
 curl -s -X POST -H "Authorization: Bearer $HOMELAB_API_KEY" -H "Content-Type: application/json" \
@@ -60,7 +60,7 @@ curl -s -X PUT -H "Authorization: Bearer $HOMELAB_API_KEY" -H "Content-Type: app
 ## Decision Tree
 
 **"How did I sleep?" / "HRV trend?" / "Resting HR?" / "Body battery?"**
-→ `/daily-metrics?order=desc&limit=14` — read today's row for last night's sleep + HRV
+→ `/daily-metrics/series?window=30d` — read today's point for last night's sleep + HRV
 → Compute 7-day averages from non-null fields for trend arrows
 
 **"Recovery score?" / "Am I recovered?"**
@@ -82,7 +82,7 @@ curl -s -X PUT -H "Authorization: Bearer $HOMELAB_API_KEY" -H "Content-Type: app
 
 **"What did I weigh last week?" / "Goal weight?" / "Bulk progress?"**
 → `/weight-log/summary` for current + trend; `/user-profile` for goal
-→ Series for charts: `/weight-log/series?dateFrom=...`
+→ Series for charts: `/weight-log/series?from=...`
 
 **"Ready to train hard today?" — cross-skill**
 → This belongs in the `strength` reference: `/workouts/summary/readiness` combines `/recovery` with fatigue debt from recent lifting sessions.
@@ -91,31 +91,30 @@ curl -s -X PUT -H "Authorization: Bearer $HOMELAB_API_KEY" -H "Content-Type: app
 
 ## Response Envelope (listing endpoints)
 
-`/daily-metrics`, `/activities`, and `/weight-log` (the GET-list forms) return `{data: [...], total: N}`. Always read `response.data` for the row array; `response.total` is the un-paginated row count.
+`/activities` returns `{data: [...], total: N}`. Always read `response.data` for the row array; `response.total` is the un-paginated row count.
 
-Detail / aggregate / summary endpoints — `/daily-metrics/{summary,series,sync-status}`, `/activities/summary`, `/weight-log/{summary,series,{id}}`, `/recovery`, `/recovery/series`, `/training-load`, `/fitness-direction`, `/user-profile` — return bare objects (their own per-endpoint shapes).
+`/daily-metrics/series` and `/weight-log/series` return `{points: [...]}`, one point per day, oldest first. The other summary endpoints — `/daily-metrics/{summary,sync-status}`, `/weight-log/summary`, `/recovery`, `/recovery/series`, `/training-load`, `/fitness-direction`, `/user-profile` — return bare objects (their own per-endpoint shapes).
 
 ## Field Semantics
 
-### `/daily-metrics` row (one per date)
-Today's row holds the **night that just ended** + **today's resting HR + body battery range**. Yesterday's row holds the night two nights ago. Reading sleep from yesterday's row and calling it "last night" is off by 24h.
+### `/daily-metrics/series` point (one per date)
+Today's point holds the **night that just ended** + **today's resting HR + body battery range**. Yesterday's point holds the night two nights ago. Reading sleep from yesterday's point and calling it "last night" is off by 24h.
 
 | Field | Meaning |
 |-|-|
 | `date` | `YYYY-MM-DD` — Garmin's daily bucket |
-| `sleep_duration_sec` | Total sleep last night, in **seconds** (not minutes — divide by 3600 for hours, `% 3600 / 60` for the remainder) |
-| `sleep_score` | 0–100, ≥85 deep, 70–84 solid, 55–69 light, <55 rough |
-| `hrv_last_night_avg` | ms — last-night average. Trend over 7d matters more than absolute |
-| `hrv_status` | Garmin label: `BALANCED` / `LOW` / `UNBALANCED` / `POOR` |
-| `resting_hr` | bpm. **Lower is better** — invert arrow semantics (↓ = good) |
-| `bb_charged` | Body battery at start of waking day |
-| `bb_lowest` | Body battery low point during waking day (end-of-day proxy at 22:00) |
-| `bb_highest` | Body battery peak |
-| `stress_avg` | Average stress 0–100 |
+| `sleepDurationSec` | Total sleep last night, in **seconds** (not minutes — divide by 3600 for hours, `% 3600 / 60` for the remainder) |
+| `sleepScore` | 0–100, ≥85 deep, 70–84 solid, 55–69 light, <55 rough |
+| `hrv` | ms — last-night average. Trend over 7d matters more than absolute |
+| `restingHr` | bpm. **Lower is better** — invert arrow semantics (↓ = good) |
+| `bbCharged` | Body battery at start of waking day |
+| `bbLowest` | Body battery low point during waking day (end-of-day proxy at 22:00) |
+| `bbHighest` | Body battery peak |
+| `stress` | Average stress 0–100 |
 
-**Null handling:** at 07:00 the morning row may be partial — last-night sleep usually present, today's RHR/BB still partial. **Do not substitute yesterday's row** when today's field is null. Say "data still syncing" instead.
+**Null handling:** at 07:00 the morning point may be partial — last-night sleep usually present, today's RHR/BB still partial. **Do not substitute yesterday's point** when today's field is null. Say "data still syncing" instead.
 
-**`bb_lowest == bb_highest` means overnight-only sync.** If both fields are equal (e.g. both `5`), Garmin has only synced the overnight window and hasn't captured the waking day's body-battery drain yet. Report as "data still syncing" rather than showing a misleading flat value — don't use `bb_charged` or `bb_highest` as a substitute end-of-day reading either.
+**`bbLowest == bbHighest` means overnight-only sync.** If both fields are equal (e.g. both `5`), Garmin has only synced the overnight window and hasn't captured the waking day's body-battery drain yet. Report as "data still syncing" rather than showing a misleading flat value — don't use `bbCharged` or `bbHighest` as a substitute end-of-day reading either.
 
 ### `/recovery` score
 - Range 0–100, weights HRV 40 / Sleep 35 / RHR 25
@@ -159,6 +158,5 @@ RHR slope < −0.05 bpm/day → improving (RHR dropping); HRV slope > +0.10 ms/d
 ## Notes
 
 - Today's metrics finalize through the morning — at 07:00 expect HRV + sleep populated, RHR + body battery partial.
-- All Garmin Health endpoints are read-only except `/daily-metrics/refresh`, `/weight-log` (POST/DELETE), and `/user-profile` (PUT).
-- For ad-hoc analytics not in a named endpoint, fall back to the `/query` SQL endpoint via the `argo-api` skill.
+- All Garmin Health endpoints are read-only except `/daily-metrics/refresh`, `/weight-log` (POST), and `/user-profile` (PUT).
 - Query-param convention is camelCase (`dateFrom`, `dateTo`, `order`); legacy json-server forms (`_order`, `_start`, `_end`) still work as aliases.

@@ -10,8 +10,8 @@ Johannes's own contracts, credits and payment plans — "wie lange muss ich noch
    `grep -rin "<counterparty>\|<amount>\|<object>" --include="*.md" ~/SourceRoot/brain`
    One narrow grep is **not** evidence of "not recorded". `git pull --rebase` first if a write may follow.
 2. **Read the attachment he sent.** `read_file` extracts a PDF text layer directly — no OCR detour. Then check whether the document actually carries data: `pdfinfo` (`Pages`, `Form: AcroForm`) and `pdfimages -list` (0 images = nothing handwritten scanned in). A downloaded blank form (e.g. an ADAC-Kaufvertrag template) yields only printed boilerplate — say plainly that the PDF holds no figures instead of inferring them from the template.
-3. **Cross-check mail via argo** (`references/schedule.md` of the `argo-api` skill): `/gmail/emails?query=…&scope=all`. The filter is loose — operator syntax like `from:` is not reliably honored, so an empty result is **inconclusive**: re-query with a broad bare keyword before reporting "nothing found". Mail that lives on another account never appears at all.
-4. **Anchor on the counterparty's own count** when nothing is recorded (a parent's mail quoting "N paid, M remaining"). Verify that count against the schedule instead of trusting it: for a payment on day D of each month, `n = full months between first payment and the mail date` (`+ 1` if the mail is after day D). Match ⇒ the anchor is sound; mismatch ⇒ say so and use the schedule.
+3. **Mail is not readable.** If a figure can only come from a mail (a counterparty's own count), ask him to paste or forward it.
+4. **Anchor on the counterparty's own count** when nothing is recorded (a pasted parent's mail quoting "N paid, M remaining"). Verify that count against the schedule instead of trusting it: for a payment on day D of each month, `n = full months between first payment and the mail date` (`+ 1` if the mail is after day D). Match ⇒ the anchor is sound; mismatch ⇒ say so and use the schedule.
 5. **Do the arithmetic in Python, never mentally.** `dateutil.relativedelta`: payment `#k = first_payment + (k-1) months`; `total = (n + remaining) * amount`; print the weekday of every candidate last payment. Real tool output is the evidence behind every number you report.
 6. **Report both candidate ends when the source gave a range, and lead with the earlier one** — standing instruction: "lieber einen Monat früher als einen Monat später".
 7. **Add the bank-mechanics clause:** a debit landing on a weekend/holiday usually moves to the next business day, so recommend setting an **end date** on the Dauerauftrag rather than deleting it — an end date cannot let an extra debit slip through.
@@ -29,7 +29,6 @@ Johannes's own contracts, credits and payment plans — "wie lange muss ich noch
 
 The `argo-api` skill's "response envelope" section is not uniform in practice — parse by shape, never by assumption:
 
-- `/gmail/emails` → **bare array** of message objects (`from` is a `{name, email}` object, not a string); no `data`/`total`.
 - `/ticktick/projects` → `{data: [...]}`; `/ticktick/projects/{id}/data` → `{data: {tasks: [...]}}` — nested, so index `["data"]["tasks"]`, never `["data"]`.
 - A parse error like `TypeError: unhashable type: 'slice'` or an `AttributeError` on `str`/`list` means the shape was different, not that the call failed: dump `type(d)` and `json.dumps(d)[:500]`, then adapt.
 - There is **no TickTick task-search endpoint**: to find a task by keyword, loop `/ticktick/projects` → `/ticktick/projects/{id}/data` across all projects and grep the JSON.

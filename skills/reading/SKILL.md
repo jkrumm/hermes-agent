@@ -51,8 +51,8 @@ curl -s -H "Authorization: Bearer $HOMELAB_API_KEY" \
   https://argo.jkrumm.com/api/reading | python3 -m json.tool
 ```
 
-Response shape (`summary`, `shelf[]` fields, `statusId` codes), the stale-shelf resync and the want-to-read
-write: `references/argo-reading-api.md`. Resync only when freshness matters (Johannes just rated or
+Response shape (`summary`, `shelf[]` fields, `statusId` codes) and the stale-shelf resync:
+`references/argo-reading-api.md`. Resync only when freshness matters (Johannes just rated or
 shelved something and it's missing), then re-`GET /api/reading`.
 
 Extract:
@@ -143,10 +143,8 @@ not just a menu (he's not a heavy reader; choice overload loses him).
   ```
 - **Update the Profile** when he reveals a durable new like/dislike (not a
   one-off mood) — append to `Areas/Reading/Reading Profile.md`.
-- **Mark Want to Read on Hardcover** — `POST /api/reading/want-to-read` is live. Offer, don't
-  auto-add — confirm the pick first, then queue it. Body is `{title, author?}` with the **English**
-  title + author, even when you presented the German edition. Body example, `unmatched` behavior:
-  `references/argo-reading-api.md`.
+- **Want to Read on Hardcover** — no route writes to the shelf: say Johannes can add the pick there
+  himself.
 
 ---
 

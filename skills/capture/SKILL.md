@@ -92,7 +92,7 @@ curl -s -X POST -H "Authorization: Bearer $HOMELAB_API_KEY" -H "Content-Type: ap
 - "tomorrow", "next Monday", "in 2 weeks" → resolve relative to today's date and pass `dueDate` as `YYYY-MM-DD`.
 - "this week" / "soon" / vague urgency → today + 7 days.
 - "this month" → end of current month.
-- **No urgency cue at all** → default `dueDate` = today + 7 days. Tasks without dates fall out of `/summary` and become invisible in briefings, so the default lean is *give it a date*.
+- **No urgency cue at all** → default `dueDate` = today + 7 days. Tasks without dates are in no due list and mostly invisible in briefings, so the default lean is *give it a date*.
 - **Only omit `dueDate`** when the task is genuinely time-flexible AND high-priority enough that it should surface anyway (`priority: 5` will cause briefings to flag it). When in doubt, set a date.
 
 **Priority inference:**

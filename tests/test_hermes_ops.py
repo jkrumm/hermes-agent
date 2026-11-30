@@ -61,6 +61,11 @@ exit_code = int(os.environ.get(
 output = os.environ.get(
     f"OPS_TEST_SSH_OUTPUT_{key}", os.environ.get("OPS_TEST_SSH_OUTPUT", ""))
 
+if not output and not exit_code and argv and argv[-1].startswith("docker ps -a"):
+    output = "known-container\\trunning\\tUp 2 hours (healthy)\\n"
+if argv and argv[-1].startswith("docker logs"):
+    output = "line one\\n\\x1b[31mline two\\x1b[0m\\n\\n"
+
 if output:
     sys.stdout.write(output)
 sys.exit(exit_code)
@@ -81,23 +86,9 @@ for a in reversed(argv):
         url = a
         break
 
-containers = json.loads(os.environ.get(
-    "OPS_TEST_CONTAINERS",
-    '[{"name": "known-container", "state": "running", '
-    '"health": "healthy", "restartCount": 0}]'))
-
 body = "{}"
-if "/containers" in url:
-    body = json.dumps(containers)
-elif "/logs/" in url:
-    body = json.dumps({"lines": ["line one", "line two"]})
-elif "/uptime-kuma/status" in url:
-    body = json.dumps({"down": 0, "up": 3, "total": 3, "status": "UP"})
-elif "/uptime-kuma/monitors" in url:
-    body = json.dumps({"monitors": []})
-elif "/summary" in url:
-    body = json.dumps({"uptimeKuma": {}, "dockerHomelab": {"counts": {}},
-                        "dockerVps": {"counts": {}}})
+if url.endswith("/uptime-kuma/monitors"):
+    body = os.environ.get("OPS_TEST_MONITORS", json.dumps({"status": "ready", "monitors": []}))
 
 status = os.environ.get("OPS_TEST_CURL_STATUS", "200")
 sys.stdout.write(body + "\\n" + status)
@@ -257,48 +248,49 @@ def _log_text(path: Path) -> str:
 # =============================================================================
 # 1. Argument bounding — every verb taking a host/container/stack/job/label/
 #    preset must reject anything off its fixed or live list, exit 64, and
-#    never reach a mutating remote (ssh). A live-list check (valid_container)
-#    is expected to consult argo (curl, read-only) for a shape-valid-but-
-#    unknown value — everything else must not touch curl either.
+#    never reach a mutating remote. A live-list check (valid_container) is
+#    expected to run exactly one read-only `docker ps -a` over ssh for a
+#    shape-valid-but-unknown value — everything else must not reach ssh, and
+#    nothing here touches curl.
 # =============================================================================
 
 ARG_SLOTS = [
     dict(name="containers:host", build=lambda p: ["containers", p],
          shell_meta="homelab; whoami", newline="homelab\nwhoami",
-         curl_on_unknown=False),
+         lists_on_unknown=False),
     dict(name="logs:host", build=lambda p: ["logs", p, "known-container"],
          shell_meta="homelab; whoami", newline="homelab\nwhoami",
-         curl_on_unknown=False),
+         lists_on_unknown=False),
     dict(name="logs:container", build=lambda p: ["logs", "homelab", p],
          shell_meta="caddy $(whoami)", newline="caddy\nwhoami",
-         curl_on_unknown=True),
+         lists_on_unknown=True),
     dict(name="restart:host",
          build=lambda p: ["restart", p, "known-container", "--why", "test"],
          shell_meta="homelab; whoami", newline="homelab\nwhoami",
-         curl_on_unknown=False),
+         lists_on_unknown=False),
     dict(name="restart:container",
          build=lambda p: ["restart", "homelab", p, "--why", "test"],
          shell_meta="caddy $(whoami)", newline="caddy\nwhoami",
-         curl_on_unknown=True),
+         lists_on_unknown=True),
     dict(name="redeploy:host",
          build=lambda p: ["redeploy", p, "homelab", "--why", "test"],
          shell_meta="homelab; whoami", newline="homelab\nwhoami",
-         curl_on_unknown=False),
+         lists_on_unknown=False),
     dict(name="redeploy:stack",
          build=lambda p: ["redeploy", "homelab", p, "--why", "test"],
          shell_meta="homelab; whoami", newline="homelab\nwhoami",
-         curl_on_unknown=False),
+         lists_on_unknown=False),
     dict(name="cron-rerun:job",
          build=lambda p: ["cron-rerun", p, "--why", "test"],
          shell_meta="vpn-watchdog; rm -rf /tmp/x",
-         newline="vpn-watchdog\nrm -rf /tmp/x", curl_on_unknown=False),
+         newline="vpn-watchdog\nrm -rf /tmp/x", lists_on_unknown=False),
     dict(name="launchd-repair:label",
          build=lambda p: ["launchd-repair", p, "--why", "test"],
          shell_meta="com.jkrumm.brain-sync; whoami",
-         newline="com.jkrumm.brain-sync\nwhoami", curl_on_unknown=False),
+         newline="com.jkrumm.brain-sync\nwhoami", lists_on_unknown=False),
     dict(name="kuma-db:preset", build=lambda p: ["kuma-db", p],
          shell_meta="monitor-config; DROP TABLE monitor",
-         newline="monitor-config\nDROP TABLE monitor", curl_on_unknown=False),
+         newline="monitor-config\nDROP TABLE monitor", lists_on_unknown=False),
 ]
 
 
@@ -329,18 +321,18 @@ def test_argument_bounding(h: Harness):
                     f"{label}: expected exit 64, got {proc.returncode} "
                     f"(stdout={proc.stdout[:200]!r} stderr={proc.stderr[:200]!r})")
                 continue
-            if _log_text(ssh_log).strip():
+            ssh_cmds = [json.loads(l)[-1] for l in _log_text(ssh_log).splitlines()]
+            expect_list = case_name == "unknown" and slot["lists_on_unknown"]
+            if expect_list:
+                if len(ssh_cmds) != 1 or not ssh_cmds[0].startswith("docker ps -a "):
+                    failures.append(f"{label}: expected only the read-only "
+                                     f"live-list over ssh, got {ssh_cmds!r}")
+                    continue
+            elif ssh_cmds:
                 failures.append(f"{label}: rejected value still reached ssh: "
-                                 f"{_log_text(ssh_log)!r}")
+                                 f"{ssh_cmds!r}")
                 continue
-            expect_curl = case_name == "unknown" and slot["curl_on_unknown"]
-            has_curl = bool(_log_text(curl_log).strip())
-            if expect_curl and not has_curl:
-                failures.append(
-                    f"{label}: expected the live-list check to consult argo "
-                    "and it did not")
-                continue
-            if not expect_curl and has_curl:
+            if _log_text(curl_log).strip():
                 failures.append(f"{label}: rejected value still reached curl: "
                                  f"{_log_text(curl_log)!r}")
                 continue
@@ -707,14 +699,10 @@ def test_uk_sync_env_check_gate(h: Harness):
 
 
 # =============================================================================
-# 9. argo-down ssh fallback — the 2026-05-10 incident shape: argo-api itself
-#    is what's down, so the API probe that normally lists containers fails.
-#    valid_container()/cmd_containers() must still see (and validate against)
-#    the live container list via `ssh <host> docker ps -a`, and a --json
-#    payload during the fallback must stay exactly one parseable object (the
-#    regression this guards: argo_get's failure path stages a --json error
-#    unconditionally — reusing it for the probe would leak a stale object
-#    behind the real payload once the fallback succeeds).
+# 9. argo-down — the 2026-05-10 incident shape: argo-api itself is what's
+#    down. cmd_containers() and valid_container() read the live list over
+#    `ssh <host> docker ps -a`, so neither depends on it, and a --json payload
+#    stays exactly one parseable object on success and failure.
 # =============================================================================
 
 VPS_PS_OUTPUT = (
@@ -723,12 +711,11 @@ VPS_PS_OUTPUT = (
 )
 
 
-def test_container_ssh_fallback(h: Harness):
+def test_container_ssh_list(h: Harness):
     failures = []
     total = passed = 0
 
-    # (a) API down, ssh up: cmd_containers falls back and succeeds, reporting
-    # source=ssh-fallback, as exactly one parseable --json object.
+    # (a) API down, ssh up: the list answers as exactly one --json object.
     total += 1
     proc = h.run(["containers", "vps", "--json"], env_extra={
         "OPS_TEST_CURL_STATUS": "502",
@@ -738,21 +725,20 @@ def test_container_ssh_fallback(h: Harness):
         data = json.loads(proc.stdout.strip())
     except json.JSONDecodeError as exc:
         data = None
-        failures.append(f"containers fallback: stdout not exactly one JSON "
+        failures.append(f"containers list: stdout not exactly one JSON "
                          f"object: {exc} (stdout={proc.stdout!r})")
     if data is not None:
         names = {c.get("name") for c in data.get("containers", [])}
         ok = (proc.returncode == 0 and data.get("ok") is True
-              and data.get("source") == "ssh-fallback"
               and names == {"argo-api", "argo-dashboard"})
         if ok:
             passed += 1
         else:
-            failures.append(f"containers fallback: unexpected payload {data!r} "
+            failures.append(f"containers list: unexpected payload {data!r} "
                              f"(rc={proc.returncode})")
 
     # (b) API down AND ssh down: a clean remote failure (exit 3), still
-    # exactly one --json object — never the API's stale error plus a second.
+    # exactly one --json object.
     total += 1
     proc = h.run(["containers", "vps", "--json"], env_extra={
         "OPS_TEST_CURL_STATUS": "502",
@@ -772,7 +758,7 @@ def test_container_ssh_fallback(h: Harness):
 
     # (c) The incident this bug is about: `restart vps argo-api` (the down
     # container) resolves and reaches the dry-run plan even though the API
-    # that would normally validate it is the thing that's down.
+    # itself is the thing that's down.
     total += 1
     ssh_log = h.new_log("ssh")
     proc = h.run(
@@ -794,12 +780,10 @@ def test_container_ssh_fallback(h: Harness):
         passed += 1
     else:
         failures.append("restart vps argo-api did not reach a clean dry-run "
-                         f"via the ssh fallback (rc={proc.returncode}, "
+                         f"via the ssh list (rc={proc.returncode}, "
                          f"stdout={proc.stdout[:300]!r})")
 
-    # (d) A name the fallback list does NOT contain is still refused (exit
-    # 64) — the fallback source is validated exactly like the API source,
-    # never a weaker check.
+    # (d) A name the live list does NOT contain is still refused (exit 64).
     total += 1
     ssh_log = h.new_log("ssh")
     proc = h.run(
@@ -819,7 +803,7 @@ def test_container_ssh_fallback(h: Harness):
     if ok:
         passed += 1
     else:
-        failures.append("an unknown container answered by the ssh fallback "
+        failures.append("an unknown container answered by the ssh list "
                          f"was not refused (rc={proc.returncode}, "
                          f"stdout={proc.stdout[:300]!r})")
 
@@ -901,6 +885,64 @@ def test_alerts_reads_the_factory(h: Harness):
     return total, passed, failures
 
 
+# =============================================================================
+# 13. Argo surface — the only Argo route the script reads is
+#     /uptime-kuma/monitors; container state and logs go over ssh.
+# =============================================================================
+
+def test_argo_surface(h: Harness):
+    failures = []
+    total = passed = 0
+
+    def case(name, ok, detail=""):
+        nonlocal total, passed
+        total += 1
+        if ok:
+            passed += 1
+        else:
+            failures.append(f"{name}: {detail}")
+
+    paths = set(re.findall(r'argo_get "([^"]*)"', OPS_SCRIPT.read_text()))
+    case("script: one route", paths == {"/uptime-kuma/monitors"}, str(paths))
+
+    monitors = json.dumps({"status": "ready", "monitors": [
+        {"name": "group", "type": "group", "status": 0},
+        {"name": "up", "type": "http", "status": 1},
+        {"name": "broken", "type": "push", "status": 0, "uptime1d": 0.1},
+        {"name": "paused", "type": "http", "status": 3},
+    ]})
+    curl_log = h.new_log("curl")
+    proc = h.run(["status", "--json"], env_extra={
+        "OPS_TEST_MONITORS": monitors, "OPS_TEST_CURL_LOG": str(curl_log)})
+    urls = [a for l in _log_text(curl_log).splitlines()
+            for a in json.loads(l) if a.startswith("http")]
+    case("status: reads only the monitor snapshot",
+         len(urls) == 1 and urls[0].endswith("/api/uptime-kuma/monitors"), str(urls))
+    try:
+        data = json.loads(proc.stdout)
+        case("status: counts leaf monitors only",
+             (data["leafDown"], data["leafUp"], data["leafTotal"]) == (1, 1, 3)
+             and [m["name"] for m in data["downMonitors"]] == ["broken"], proc.stdout)
+    except (json.JSONDecodeError, KeyError) as exc:
+        case("status: one JSON object", False, f"{exc}: {proc.stdout!r} {proc.stderr!r}")
+
+    ssh_log, curl_log = h.new_log("ssh"), h.new_log("curl")
+    proc = h.run(["logs", "homelab", "known-container", "50", "--json"], env_extra={
+        "OPS_TEST_SSH_LOG": str(ssh_log), "OPS_TEST_CURL_LOG": str(curl_log)})
+    cmds = [json.loads(l)[-1] for l in _log_text(ssh_log).splitlines()]
+    case("logs: over ssh, never argo",
+         not _log_text(curl_log).strip()
+         and cmds[-1:] == ["docker logs --timestamps --tail 50 known-container 2>&1"], str(cmds))
+    try:
+        data = json.loads(proc.stdout)
+        case("logs: ANSI and empty lines stripped",
+             proc.returncode == 0 and data["lines"] == ["line one", "line two"], proc.stdout)
+    except (json.JSONDecodeError, KeyError) as exc:
+        case("logs: one JSON object", False, f"{exc}: {proc.stdout!r} {proc.stderr!r}")
+
+    return total, passed, failures
+
+
 def main() -> int:
     h = Harness()
     try:
@@ -913,10 +955,11 @@ def main() -> int:
             ("6. audit log", test_audit_log(h)),
             ("7. launchd-repair label allowlist", test_launchd_label_allowlist(h)),
             ("8. uk-sync env-check gate", test_uk_sync_env_check_gate(h)),
-            ("9. container ssh fallback", test_container_ssh_fallback(h)),
+            ("9. container list over ssh", test_container_ssh_list(h)),
             ("10. redeploy vps stack list", test_redeploy_vps_stacks(h)),
             ("11. env-check probes the cron env", test_env_check_probes_the_cron_environment(h)),
             ("12. alerts reads the factory", test_alerts_reads_the_factory(h)),
+            ("13. argo surface", test_argo_surface(h)),
         ]
     finally:
         h.cleanup()

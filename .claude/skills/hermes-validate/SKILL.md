@@ -179,10 +179,10 @@ Then re-send the same test message and compare `api_calls` and `time` in `agent.
 
 | Query type | Skill used | Calls | Time | Status |
 |-|-|-|-|-|
-| Infra status (all services + containers) | `infrastructure` | 3 | ~132s | Working — uses /summary, concise |
+| Infra status (all services + containers) | `infrastructure` | 3 | ~132s | Working — concise (monitor-only since the Argo route cut) |
 | Weather forecast (weekend) | `weather` | 2 | ~66s | Working |
 | Weather UV query (sunscreen) | `weather` | 2 | ~60s | Working |
-| TickTick overdue/due tasks | `tasks` | 3 | ~152s | Working — uses /summary .ticktick, grouped by project |
+| TickTick overdue/due tasks | `tasks` | 3 | ~152s | Working — grouped by project |
 | Calendar + unread emails | `schedule` | 3 | ~77s | Working — parallel calendar + emails in one pass |
 | Cross-domain (meetings + tasks + weather) | `schedule` + `tasks` + `weather` | 4 | ~121s | Working — loads 3 skills, 3 curl calls, clean combined response |
 | Capture: clear GitHub repo (patch → dotfiles) | `capture` | 2 | ~12s | Working — 95% confidence, correct title + body shape |
@@ -197,7 +197,7 @@ Then re-send the same test message and compare `api_calls` and `time` in `agent.
 | Obsidian: search vault (north-star) | `obsidian` | ~2 | — | Working — `obsidian` CLI search+read, summarised the real note content |
 | Reading: "was soll ich lesen" | `reading` | — | ~34s | Working — pulled `/api/reading` shelf, German rec grounded in the real shelf (Tress / Bad Karma / Iron Flame) |
 | WalkingPad: weekly distance | `argo-api` (walking-pad) | — | ~26s | Working — `/walking-pad/sessions/summary` + heroes; 33.7 km / 12 sessions / streak / +30.5% wk, all correct |
-| Usage: monthly AI spend | `argo-api` (usage) | — | ~64s | Working — `/usage/headline` + breakdown, per-source + per-model, honest about fixed 7/30/90d windows |
+| Usage: monthly AI spend | `argo-api` (usage) | — | ~64s | Working — `/usage/*` KPIs, per-source + per-model, honest about fixed 7/30/90d windows |
 | Post-update (v0.16.0→v0.18.2) TickTick overdue check | `tasks` (method A) | 4 | ~26s | Working — general agent loop intact after platform-plugin rewrite |
 | Post-update infra status (homelab+vps) | `infrastructure` (method A) | 4 | ~16s | Working — 2× terminal/curl tool calls, clean routing after the platform-plugin rewrite |
 | Post-audit infra status (method A) | `argo-api` (infrastructure) | 3 | 15.4s | Working — Homelab 36/36 + VPS 29/29, zero approval gates (argo allowlist intact after the tirith rewrite) |
@@ -233,7 +233,7 @@ table, which has gone stale before.
 | `SOUL.md` | System prompt — skill routing table lives here |
 | `config.yaml` | Model, platform toolsets, secrets, approvals |
 | `skills/capture/SKILL.md` | Router: KaraKeep vs Obsidian vs TickTick vs GitHub |
-| `skills/work/SKILL.md` | IU surface — M365, Jira, Confluence, GitLab |
+| `skills/work/SKILL.md` | IU surface — M365 (calendar, Teams) |
 | `skills/karakeep/SKILL.md` · `skills/obsidian/SKILL.md` | Read-later bucket · second brain |
 | `skills/reading/SKILL.md` · `skills/agw-research/SKILL.md` | Book shelf · deep cited research |
 | `skills/image-delivery/SKILL.md` | `imgcli private`/`upload` — private by default |

@@ -41,7 +41,8 @@ Hermes reads repos badly: an LLM with a `terminal` tool cannot use a repo's `AGE
 | Read fleet / Issue / ask / health state | `fleet` skill, `factory read overview\|needs\|flow\|chain\|issues\|issue\|health\|sessions\|accounts\|friction` (read-only `FACTORY_READ_TOKEN`) |
 | File agent work ("do X", "let an agent …") | `fleet` skill, `factory signal file` (`FACTORY_SIGNAL_TOKEN`, `--from owner:hermes`) |
 | File a GitHub issue / todo | `capture` |
-| Personal data and service state (TickTick, Gmail, calendar, Docker, Kuma) | `argo-api` |
+| Personal data and monitor state (TickTick, calendar, Kuma) | `argo-api` |
+| Container state and logs (homelab, VPS) | `homelab-ops` skill (`hermes-ops.sh`, over SSH) |
 | Steer an existing terminal | `herdr` skill (`hc`), only when the owner asks |
 | Notify the owner | cron: `scripts/ntfy-publish.sh <topic>`; turns: the reply |
 
@@ -57,7 +58,7 @@ Hermes never reads the agw/rd agent lists or the Herdr pane list for fleet statu
 - **A skill is durable only if symlinked from this repo.** `HERMES_SKILLS` in the Makefile is the source of truth; `fleet` is linked from the factory checkout (`HERMES_EXTERNAL_SKILLS`). A new skill needs `make setup` and a gateway restart (the skills index is cached in-process); a new plugin also needs `hermes plugins enable <name>`. Renaming or retiring a skill fails silently in cron (`skill not found, skipping`, job still `ok`): run `make status` after any rename.
 - **Under `set -euo pipefail`, `$(producer | head -c N)` dies with SIGPIPE (141).** Write `$(… | head -c N || true)`.
 - **Model facts are probed, and the route table owns them.** `make seats-check` (in `make check`) fails when `config.yaml` drifts from `agw routes`; a tier change in agw means editing `config.yaml` plus a restart. Hermes is Claude-only; every call goes through the local inference gateway (`127.0.0.1:7794`). The live effort key is `agent.reasoning_effort`. Compaction triggers at 650,000 tokens (owner decision 2026-11-04). Slice `agent.log` at the current process start; it is not rotated per process.
-- **Argo is the personal and work API.** The `work` skill is read-only across M365, Confluence and GitLab, with Jira as the one write exception. Briefings carry exactly three work signals: today's calendar, Jira sprint commitments, GitLab MRs needing action.
+- **Argo is the personal and work API.** The `work` skill is read-only M365 (Outlook calendar, Teams). Briefings carry exactly one work signal: the work calendar. Argo serves Hermes no tickets, wiki, merge requests, mail, containers or SQL, and none of that gets a replacement route.
 - **agw reads its own config; callers set `AGW_CALLER=hermes`.** `agw research`, `agw podcast` and `agw otel` exit 10 `pending` after ~110 s: resume with `agw run wait <runId>`.
 - **API sessions are keyed by the first message:** an identical test prompt to `/v1/chat/completions` resumes the old session, so reword it. A smoke that files real work (`capture`) opens a real issue; close it.
 

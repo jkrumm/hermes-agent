@@ -50,7 +50,7 @@ validator sees and what rollhook substitutes on each deploy.
 
 ## Diagnosing a "Deployment failed: <app>" alert
 
-1. **Check the container, not just the alert.** `GET /api/docker/vps/containers` (argo; currently returns an error — known gap, VPS Docker is not reachable from the mini where Argo now runs — use SSH/`hermes-ops.sh` instead):
+1. **Check the container, not just the alert.** `hermes-ops.sh containers vps`:
    a failed deploy usually leaves the OLD container running. Running `:latest` while the
    alert names a pinned `:sha` = the rollout never applied; the app can look perfectly
    healthy while the new image never shipped.
@@ -63,7 +63,7 @@ validator sees and what rollhook substitutes on each deploy.
    `ssh vps "cd ~/vps && git pull"` and re-trigger the app's deploy workflow (or wait for the
    next push to `master`).
 5. **Verify the rollout landed:** container shows the pinned SHA image, healthy,
-   `restartCount` sane. Only then close the alert.
+   uptime steady. Only then close the alert.
 
 ## Second failure mode: "rolling deploy failed: container <id> became unhealthy"
 
@@ -85,7 +85,7 @@ Diagnosis path:
    misses a module → the server's import fails at boot → crash loop → unhealthy → rollback.
    Durable fix: glob `COPY *.ts ./` + a `.dockerignore` that excludes `*.test.ts` + a boundary
    test asserting every non-test source is reachable through the COPY instruction.
-4. **Verify the fix landed:** container shows the FIXED SHA and healthy, `restartCount` sane.
+4. **Verify the fix landed:** container shows the FIXED SHA and healthy, uptime steady.
    Only then close the alert.
 
 ## Third failure mode: "unhealthy" because the commit shipped a dangling import
