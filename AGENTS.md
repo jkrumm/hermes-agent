@@ -64,12 +64,12 @@ Hermes never reads the agw/rd agent lists or the Herdr pane list for fleet statu
 
 ## Local modifications to upstream
 
-One `.patch` per patched upstream file in `patches/`; `ls patches/` is the count and `make patch-check` proves they are applied, so never restate the number. Re-apply after `hermes update`: `cd ~/.hermes/hermes-agent && git apply ~/SourceRoot/hermes-agent/patches/<name>.patch` (`/hermes-update` carries the loop). The table of patches, their purpose and every retirement is in `docs/patches.md`. Baseline v0.23.4, `stable` channel.
+One `.patch` per patched upstream file in `patches/`; `ls patches/` is the count and `make patch-check` proves they are applied, so never restate the number. Re-apply after `hermes update`: `cd ~/.hermes/hermes-agent && git apply ~/SourceRoot/hermes-agent/patches/<name>.patch` (`/hermes-update` carries the loop). The table of patches, their purpose and every retirement is in `docs/patches.md`. Baseline v0.23.4, `stable` channel. `~/.hermes/hermes-agent` is detached and modified by design: that dirt is the applied patches (`make patch-check`), not someone's edits, and `make deploy` never resets it.
 
 ## Validate and deploy
 
 - `make check`: shell syntax, `compileall`, `make patch-check`, `make seats-check` and every `tests/test_*.py` under the Hermes venv (standalone, not pytest). No side effects. `tests/test_checkpoint_store_excludes.py` is not in it (intermittent timing failures on a clean tree): run `make test-checkpoint` and read the failures before blaming a change.
 - `make setup` (idempotent symlinks and LaunchAgents), `make status`, `make verify` (exit 0 = healthy), `make logs`.
-- `make deploy` = `make setup` + restart of `ai.hermes.gateway` and `com.jkrumm.hermes-serve` + `make verify`. It drops in-flight turns, and Hermes itself may never run it. On failure it rolls back to `HEAD~1` (detached): return with `git switch master`. Edits to `SOUL.md` and skills need no deploy beyond the skills-index restart.
+- `make deploy` = `make setup` + restart of `ai.hermes.gateway` and `com.jkrumm.hermes-serve` + `make verify`. It drops in-flight turns, and Hermes itself may never run it. On failure it rolls back to `HEAD~1` (detached): return with `git switch master`. A failure of only an external dependency check (`[external dependency]`, `verify.sh` exit 3) exits non-zero without rollback. Edits to `SOUL.md` and skills need no deploy beyond the skills-index restart.
 - Factory manifest: `project.yaml`, `deploy.mode make`, verified by `make verify`, ship by push. `make version` prints the checkout's HEAD sha.
 - Per-repo agent skills in `.claude/skills/`: `/hermes-validate` (test routing, fix `SOUL.md` / `SKILL.md`), `/hermes-update` (pull upstream, re-apply patches, restart).

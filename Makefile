@@ -462,7 +462,8 @@ check:
 test-checkpoint:
 	$(HERMES_PY) tests/test_checkpoint_store_excludes.py
 
-# Ships the checked-out HEAD: setup + gateway restart + verify; rolls back to HEAD~1 on failure.
+# Ships the checked-out HEAD: setup + gateway restart + verify; rolls back to HEAD~1 when this repo's
+# deploy fails, not when only an external dependency check does (scripts/verify.sh exit 3).
 .PHONY: deploy
 deploy:
 	@./scripts/deploy.sh

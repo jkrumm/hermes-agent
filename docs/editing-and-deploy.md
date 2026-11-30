@@ -31,8 +31,12 @@ the `docs/patches.md` table, put per-file detail in `docs/patches.md`.
 
 `make deploy` — the checkout *is* the live config (symlinked into `~/.hermes`), so deploy =
 `make setup` + `launchctl kickstart -k` of `ai.hermes.gateway` **and** `com.jkrumm.hermes-serve` + `make verify`
-(polled for up to `VERIFY_TIMEOUT` seconds, default 600, while the API server reconnects — minutes on a loaded host). On failure it rolls back to `HEAD~1` (detached,
-clean tree only), repeats, and exits non-zero either way; return with `git switch master`.
+(polled for up to `VERIFY_TIMEOUT` seconds, default 600, while the API server reconnects — minutes on a loaded host). When setup, a restart or a check of what this repo deploys fails, it rolls back to `HEAD~1` (detached,
+clean tree only), repeats, and exits non-zero either way; return with `git switch master`. When only an
+external dependency check fails (the inference gateway and its door token, or `secrets-run` not resolving
+the API host; `scripts/verify.sh` exit 3, lines marked `[external dependency]`), it exits non-zero
+**without** rolling back: the checkout stays on its branch. A new check is `bad_ext` only if no commit here can break it.
+`make deploy` never resets the upstream checkout `~/.hermes/hermes-agent`.
 It restarts the gateway, which drops in-flight turns — and **Hermes itself may never run
 it** (it may not restart its own gateway). Edits to `SOUL.md` and skills need no deploy
 beyond the skills-index restart noted in *Editing Rules*.
