@@ -42,10 +42,9 @@ Gather in this order; each rung is a different kind of claim.
 | 2 | `state.db` → `session_model_usage` | per-model calls, token mix, **cache share** |
 | 3 | argo `/usage/timeseries` | cost and error rate per model, independent of Hermes |
 | 4 | live probe against the endpoint | what the wire actually accepts |
-| 5 | import the patched transport | that config reaches the wire |
 
-Rungs 4 and 5 are what separate a measurement from a guess. A value in `config.yaml` is a
-*claim*; only 4 and 5 show it survives to the request.
+Rung 4 is what separates a measurement from a guess. A value in `config.yaml` is a
+*claim*; only a probe shows what the wire accepts.
 
 ### The numbers that decide a brain
 
@@ -115,7 +114,7 @@ approval timeouts.
   `none, low, medium, high, xhigh` (`max` refused); with tools attached it needs an explicit
   `none`, which the transport patch sets.
 
-## The probes (rungs 4 and 5)
+## The probes (rung 4)
 
 POST directly to the local inference gateway — no Hermes code in the path. A terminal command
 does not get the gateway's model key as a variable, so the script reads the door token from its file:
