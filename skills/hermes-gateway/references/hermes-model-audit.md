@@ -117,23 +117,17 @@ approval timeouts.
 
 ## The probes (rungs 4 and 5)
 
-> **2026-11-15: Hermes is Claude-only.** Probes below that read `OPENAI_BASE_URL`, `OPENAI_API_KEY` or
-> `HERMES_CUSTOM_CUSTOM_API_KEY` (the OpenAI leg) and the "Patched transport" section (retired patch
-> `transport-iu-reasoning-effort`) are historical and no longer run; only the Anthropic-leg probes apply.
+> Hermes is Claude-only (2026-11-15). The "Patched transport" section (retired patch
+> `transport-iu-reasoning-effort`) is historical.
 
-Load secrets the way the gateway does, then POST directly — no Hermes code in the path:
+POST directly to the local inference gateway — no Hermes code in the path. A terminal command
+does not get the gateway's model key as a variable, so the script reads the door token from its file:
 
 ```bash
-set -a
-eval "$($HOME/.local/bin/secrets-run export --env-file=$HOME/.hermes/.env.tpl | sed 's/^export //')"
-set +a
 python3 - <<'PY'
 import os, json, time, urllib.request, urllib.error
-# Both legs of the local inference gateway; the door token is the key on each.
-openai_base = os.environ["OPENAI_BASE_URL"].rstrip("/")
-openai_key  = os.environ.get("HERMES_CUSTOM_CUSTOM_API_KEY") or os.environ["OPENAI_API_KEY"]
-anth_base   = os.environ["ANTHROPIC_BASE_URL"].rstrip("/")
-anth_key    = os.environ["ANTHROPIC_API_KEY"]
+anth_base = "http://127.0.0.1:7794/anthropic"
+anth_key  = next(l[7:].strip() for l in open(os.path.expanduser("~/.agent-workflows/data/door-tokens")) if l.startswith("hermes="))
 
 def run(label, req):
     t = time.time()
@@ -164,23 +158,7 @@ def probe_brain(label, model="claude-haiku-5-5", effort=None, with_tools=False, 
         kinds = [b.get("type") for b in d.get("content", [])]
         print(f"    thinking={'yes' if 'thinking' in kinds else 'no'} blocks={kinds}")
 
-def probe_fallback(label, model="gpt-6-luna", effort=None, with_tools=False, temp=None, budget=3000):
-    """chat/completions on the OpenAI leg, as the failover sends it."""
-    tools = [{"type":"function","function":{"name":"noop","description":"noop",
-              "parameters":{"type":"object","properties":{}}}}]
-    body = {"model": model, "messages": [{"role":"user","content":"Answer with one word: OK"}],
-            "max_completion_tokens": budget}
-    if effort: body["reasoning_effort"] = effort
-    if temp is not None: body["temperature"] = temp
-    if with_tools: body["tools"] = tools; body["tool_choice"] = "auto"
-    req = urllib.request.Request(openai_base + "/chat/completions", data=json.dumps(body).encode(),
-        headers={"Authorization": f"Bearer {openai_key}", "Content-Type": "application/json"})
-    run(label, req)
-
 probe_brain("brain tools+effort", effort="high", with_tools=True)
-probe_fallback("fallback tools+effort", effort="high", with_tools=True)
-probe_fallback("fallback tools, key omitted", with_tools=True)
-probe_fallback("fallback tools, explicit none", effort="none", with_tools=True)
 PY
 ```
 
@@ -188,15 +166,6 @@ How to read it:
 
 - **brain + tools + effort → 200 with `thinking` blocks** — the adaptive thinking and effort reach
   the wire on a tool turn over the Messages API. No transport patch is involved on this leg.
-- **fallback + tools + effort → 503** (`Function tools with reasoning_effort are not supported`)
-  — expected, and handled by the tools+effort strip in the transport patch.
-- **fallback + tools, key omitted → 503** — `gpt-6-luna`'s default effort is not `none`, so
-  omitting the key is not enough (unlike `gpt-5.6-luna`, the former fallback).
-- **fallback + tools, explicit `none` → 200** — confirms the explicit `none` the transport patch
-  sets is what makes the fallback usable. That is the accepted tradeoff, not a fault.
-- **any gpt-5.x call carrying a non-default `temperature` → 503** (`Unsupported value:
-  'temperature'`). Lanes whose call site hardcodes a temperature (the approval lane) therefore stay
-  on the Anthropic leg.
 
 ### Effort ladder
 

@@ -18,8 +18,9 @@ registered in every session (especially cron), so it calls the door directly
 via urllib/curl. Same pattern works interactively and in cron.
 
 **API base:** `http://127.0.0.1:7792/v1` (loopback only; the mini's LaunchAgent `com.jkrumm.agent-workflows-audio`)
-**Auth:** `Authorization: Bearer $AUDIO_DOOR_TOKEN` — in the gateway's environment from the
-local door-token file (see `references/audio-door-troubleshooting.md`); never print or write it.
+**Auth:** bearer = the `hermes=` door token, read from its local file inside the same command (the
+patterns below): terminal commands do not get it as a variable
+(`references/audio-door-troubleshooting.md`). Never print or write it.
 **Health:** `GET http://127.0.0.1:7792/health` → `{"status":"ok","version":"…"}` (no auth)
 **Run record:** every response carries `agw-run-id`; `agw run status <id>` shows caller, route, cost.
 
@@ -112,6 +113,7 @@ import json, urllib.request, urllib.parse, os
 
 AUDIO_DIR = "/Users/jkrumm/.hermes/cache/audio"
 os.makedirs(AUDIO_DIR, exist_ok=True)
+DOOR = next(l[7:].strip() for l in open(os.path.expanduser("~/.agent-workflows/data/door-tokens")) if l.startswith("hermes="))
 
 text = """Guten Morgen. Heute ist ... (the whole briefing, plain prose, no markdown)"""
 
@@ -127,7 +129,7 @@ req = urllib.request.Request(
     data=payload,
     headers={
         "Content-Type": "application/json",
-        "Authorization": f"Bearer {os.environ['AUDIO_DOOR_TOKEN']}",
+        "Authorization": f"Bearer {DOOR}",
     },
     method="POST",
 )
@@ -144,8 +146,9 @@ print(f"{len(audio)} bytes, title={title!r} -> {out_path}")
 For a short phrase, a curl one-liner on Flash-Lite:
 
 ```bash
-curl -s -X POST http://127.0.0.1:7792/v1/audio/speech \
-  -H "Authorization: Bearer $AUDIO_DOOR_TOKEN" -H "Content-Type: application/json" \
+sed -n 's/^hermes=\(.*\)/header = "Authorization: Bearer \1"/p' ~/.agent-workflows/data/door-tokens |
+curl -s -K - -X POST http://127.0.0.1:7792/v1/audio/speech \
+  -H "Content-Type: application/json" \
   -d '{"model":"audio.tts.gemini-flash-lite","voice":"Charon","input":"Erledigt.","response_format":"mp3"}' \
   -o /tmp/short.mp3
 ```

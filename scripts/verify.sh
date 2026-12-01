@@ -66,6 +66,10 @@ if grep -q '✗' <<<"$patches"; then bad "local patches"; echo "$patches"; else 
 cronskills=$(make --no-print-directory cron-skills-check 2>&1)
 if grep -q '✗' <<<"$cronskills"; then bad "cron job skills"; echo "$cronskills"; else ok "cron job skills resolve"; fi
 
+# A patch-set or upstream update can start stripping a secret a skill curls with: Argo then answers 401.
+if secretenv=$(make --no-print-directory secret-env-check 2>&1); then ok "skill secrets reach terminal commands"
+else bad "skill secrets stripped from terminal commands"; echo "$secretenv"; fi
+
 if ((fail)); then exit 1; fi
 if ((extfail)); then exit 3; fi
 exit 0

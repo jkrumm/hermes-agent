@@ -12,12 +12,13 @@ The door does text prep (chunking, spoken-form numbers, pause tags, title) but t
 Gemini model's own length limit still applies. Every request is a run of its own
 (`door.speech` / `door.transcriptions`) in agent-workflows, caller `hermes`.
 
-**Auth:** `Authorization: Bearer $AUDIO_DOOR_TOKEN`. The gateway process puts that variable into
-its environment at start — `config.yaml` `secrets.command` reads the `hermes=` line of the
-door-token file (agent-workflows' `door-tokens`, local, mode 0600) — and `tts.openai.api_key` /
-`stt.openai.api_key` reference it. The token is not a 1Password item and never enters git.
-A 401 `unauthorized` means the variable is empty (file missing or no `hermes=` line, then a
-gateway restart) or the token was rotated without a restart.
+**Auth:** the bearer is the `hermes=` line of `~/.agent-workflows/data/door-tokens`
+(agent-workflows' file, local, mode 0600; not a 1Password item, never in git). A terminal command
+reads that file itself: the gateway holds the token as `AUDIO_DOOR_TOKEN` for its native
+`tts.openai` / `stt.openai` providers, and upstream strips every name a `config.yaml` credential
+field references from terminal children, so that variable is empty there.
+A 401 `unauthorized` from a command means the file or its `hermes=` line is missing; from the
+native providers, also that the token was rotated without a gateway restart.
 
 ## Quick health check
 
@@ -53,9 +54,10 @@ Bad `response_format`, `style`/`delivery` value, or an upload over the limit —
 ## Testing TTS end-to-end
 
 ```bash
-curl -s -o /tmp/test.mp3 -D /tmp/test.hdr -w "HTTP %{http_code} size=%{size_download}\n" \
+sed -n 's/^hermes=\(.*\)/header = "Authorization: Bearer \1"/p' ~/.agent-workflows/data/door-tokens |
+curl -s -K - -o /tmp/test.mp3 -D /tmp/test.hdr -w "HTTP %{http_code} size=%{size_download}\n" \
   -X POST http://127.0.0.1:7792/v1/audio/speech \
-  -H "Authorization: Bearer $AUDIO_DOOR_TOKEN" -H "Content-Type: application/json" \
+  -H "Content-Type: application/json" \
   -d '{"model":"audio.tts.gemini-flash-lite","voice":"Charon","input":"Hallo Test.","response_format":"mp3"}'
 
 file /tmp/test.mp3

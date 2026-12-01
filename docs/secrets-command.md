@@ -60,6 +60,17 @@ regression is monitored rather than merely accepted:
   empty or absent `.env.tpl` makes the assertion vacuous (`WANT=0`) — a gateway with no
   secrets can't bring the API server up, so the connected-check below catches that case anyway.
 
+**What a terminal command sees is narrower than what the gateway holds.** Upstream strips
+provider, tool and adapter credentials from terminal children, and also **every name a
+`config.yaml` credential field references** (`api_key: ${NAME}`, `key_env`; `mcp_servers`
+excepted). `terminal.env_passthrough` and a skill's `required_environment_variables` cannot
+re-admit such a name. So a secret a skill curls with must not be referenced there: an unread
+`homelab_api.api_key: ${HOMELAB_API_KEY}` block emptied the key in every turn and Argo answered
+401. The door token is referenced by `tts.openai` / `stt.openai` (and is the model key), so
+skills and cron prompts read its file inside the command instead.
+`tests/test_terminal_secret_env.py` (`make check`, `make verify`) runs upstream's child-env
+builder over this `config.yaml` for every secret a skill or cron prompt names.
+
 **One value is not a 1Password ref:** the `hermes` door token, the bearer for the agent-workflows
 audio door (`tts.openai` / `stt.openai` `api_key: ${AUDIO_DOOR_TOKEN}`) and inference gateway, under
 five names (the "Secrets" section below). It lives in the local file

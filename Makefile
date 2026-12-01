@@ -458,6 +458,10 @@ check:
 	done; \
 	exit $$fail
 
+.PHONY: secret-env-check
+secret-env-check:
+	@$(HERMES_PY) tests/test_terminal_secret_env.py
+
 .PHONY: test-checkpoint
 test-checkpoint:
 	$(HERMES_PY) tests/test_checkpoint_store_excludes.py

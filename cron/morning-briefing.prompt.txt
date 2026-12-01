@@ -183,11 +183,12 @@ python3 - <<'PY'
 import json, os, urllib.parse, urllib.request
 TEXT = """<Step 3 narrative, blank-line-separated paragraphs>"""
 out = os.path.expanduser("~/.hermes/cache/audio/<filename>.mp3")
+DOOR = next(l[7:].strip() for l in open(os.path.expanduser("~/.agent-workflows/data/door-tokens")) if l.startswith("hermes="))
 os.makedirs(os.path.dirname(out), exist_ok=True)
 req = urllib.request.Request(
     "http://127.0.0.1:7792/v1/audio/speech",
     data=json.dumps({"model": "audio.tts.gemini-flash", "voice": "Charon", "input": TEXT, "response_format": "mp3"}).encode(),
-    headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["AUDIO_DOOR_TOKEN"]}, method="POST")
+    headers={"Content-Type": "application/json", "Authorization": "Bearer " + DOOR}, method="POST")
 with urllib.request.urlopen(req, timeout=180) as r:
     open(out, "wb").write(r.read())
     print(out, urllib.parse.unquote(r.headers.get("X-Audio-Title", "")))

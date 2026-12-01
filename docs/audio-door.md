@@ -5,7 +5,7 @@
 Audio (TTS + STT) is the **agent-workflows audio door** (`~/SourceRoot/agent-workflows`,
 `packages/audio`), an OpenAI-compatible loopback service on the mini at `http://127.0.0.1:7792/v1`
 (LaunchAgent `com.jkrumm.agent-workflows-audio`; moved off the retired VPS audio gateway 2026-10-29, same
-request/response contract). Hermes only points its native `openai` TTS/STT providers at it in
+request/response contract). Terminal commands read the token file themselves (`docs/secrets-command.md`). Hermes only points its native `openai` TTS/STT providers at it in
 `config.yaml` — this repo installs and patches no audio service. **Auth:** `api_key: ${AUDIO_DOOR_TOKEN}`;
 `secrets.command` appends that variable from the `hermes=` line of `~/.agent-workflows/data/door-tokens`
 (a local 0600 file created by agent-workflows' deploy — not a 1Password ref, never in git). Every
