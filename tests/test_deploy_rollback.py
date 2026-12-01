@@ -69,11 +69,19 @@ def run_deploy(*verify_codes):
     return run.returncode, run.stdout + run.stderr, branch, at_head
 
 
-def run_verify(gateway_lines, host="localhost", serve_gated=True):
-    """The real verify.sh against stubbed probes; returns (exit code, output)."""
+def run_verify(gateway_lines, host="localhost", serve_gated=True, gateway_exit=None):
+    """The real verify.sh against stubbed probes; returns (exit code, output).
+
+    The stubbed gateway checker exits like the real one (1 after a fail line) unless gateway_exit is set.
+    """
     root, env = sandbox()
     shutil.copy(f"{REPO}/scripts/verify.sh", f"{root}/repo/scripts/verify.sh")
-    stub(f"{root}/repo/scripts/inference-gateway-check.sh", "\n".join(f"echo '{l}'" for l in gateway_lines))
+    if gateway_exit is None:
+        gateway_exit = int(any(l.startswith("fail ") for l in gateway_lines))
+    stub(
+        f"{root}/repo/scripts/inference-gateway-check.sh",
+        "\n".join([*(f"echo '{l}'" for l in gateway_lines), f"exit {gateway_exit}"]),
+    )
     stub(f"{root}/home/.local/bin/secrets-run", f"echo '{host}'")
     status = json.dumps({"auth_required": serve_gated})
     stub(
@@ -123,6 +131,12 @@ def main():
     check("verify: unresolved API host is 3", code == 3, out)
     code, out = run_verify(down, serve_gated=False)
     check("verify: an own failure beside an external one is 1", code == 1, out)
+    code, out = run_verify([], gateway_exit=127)
+    check("verify: a silent crashing checker is 1", code == 1 and "broke (exit 127" in out, out)
+    code, out = run_verify([], gateway_exit=0)
+    check("verify: a checker with no verdict is 1", code == 1 and "broke (exit 0" in out, out)
+    code, out = run_verify(healthy[:1], gateway_exit=1)
+    check("verify: a non-zero checker without a fail line is 1", code == 1, out)
 
 
 if __name__ == "__main__":

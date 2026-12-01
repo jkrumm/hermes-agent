@@ -38,12 +38,19 @@ fi
 
 # The agw inference gateway (:7794) — every model call goes through it with the `hermes=` door token.
 # Not Hermes' own messaging gateway above.
+# A `fail` line is the dependency's outage; a checker that gives no verdict, or exits non-zero without
+# naming a failure, is this repo's own script breaking.
+gwout=$(/bin/bash "$CHECK")
+gwrc=$?
+gwok=0
+gwfail=0
 while IFS= read -r line; do
   case "$line" in
-    "ok "*) ok "${line#ok }" ;;
-    "fail "*) bad_ext "${line#fail }" ;;
+    "ok "*) gwok=1; ok "${line#ok }" ;;
+    "fail "*) gwfail=1; bad_ext "${line#fail }" ;;
   esac
-done < <(/bin/bash "$CHECK")
+done <<<"$gwout"
+if ((!gwfail && (gwrc || !gwok))); then bad "inference-gateway-check.sh broke (exit $gwrc, no fail line)"; fi
 
 # /api/status is public by design, so "answers 200" alone would pass an ungated serve.
 serve=$(curl -s -m 20 http://127.0.0.1:9119/api/status 2>/dev/null || true)
