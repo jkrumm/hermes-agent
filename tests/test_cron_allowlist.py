@@ -131,7 +131,7 @@ def main() -> int:
         if stripped != prompt:
             failures.append(("UNRELATED PROMPT REWRITTEN", f"{prompt!r} -> {stripped!r}"))
 
-    # The shipped cron prompts (door call with the bearer from $AUDIO_DOOR_TOKEN) must scan clean.
+    # The shipped cron prompts (door call with the bearer read from the door-token file) must scan clean.
     cron_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cron")
     for name in ("morning-briefing.prompt.txt", "evening-report.prompt.txt"):
         with open(os.path.join(cron_dir, name), encoding="utf-8") as fh:

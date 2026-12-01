@@ -22,9 +22,10 @@ sys.path.insert(0, str(pathlib.Path.home() / ".hermes/hermes-agent"))
 
 from tools.environments.local import _make_run_env  # noqa: E402
 
-# Everything secrets.command renders: the template's names and the ones its printf adds.
-RENDERED = set(re.findall(r"^([A-Z][A-Z0-9_]*)=", (REPO / ".env.tpl").read_text(), re.M)) | {
-    "AUDIO_DOOR_TOKEN", "ANTHROPIC_API_KEY"}
+# Everything secrets.command renders: both templates' names and the ones its printf adds.
+RENDERED = {"AUDIO_DOOR_TOKEN", "ANTHROPIC_API_KEY"}.union(*(
+    re.findall(r"^([A-Z][A-Z0-9_]*)=", (REPO / tpl).read_text(), re.M)
+    for tpl in (".env.tpl", "serve.env.tpl")))
 SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)$")
 # The fleet skill lives in the software-factory checkout, so no scan of skills/ sees these.
 REQUIRED = {"HOMELAB_API_KEY", "FACTORY_READ_TOKEN", "FACTORY_SIGNAL_TOKEN"}

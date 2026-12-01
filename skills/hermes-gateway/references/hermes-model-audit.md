@@ -117,9 +117,6 @@ approval timeouts.
 
 ## The probes (rungs 4 and 5)
 
-> Hermes is Claude-only (2026-11-15). The "Patched transport" section (retired patch
-> `transport-iu-reasoning-effort`) is historical.
-
 POST directly to the local inference gateway — no Hermes code in the path. A terminal command
 does not get the gateway's model key as a variable, so the script reads the door token from its file:
 
@@ -183,36 +180,6 @@ for eff in ["low", "medium", "high"]:
   is the classic false negative: an under-budgeted reasoning model returns HTTP 200 with empty
   content and `stop_reason: max_tokens`. If a probe returns empty, raise the budget before
   lowering the effort.
-
-### Patched transport: does config reach the wire? (failover leg only)
-
-The brain is on `anthropic_messages` and never reaches this function; rung 5 for the brain is the
-`probe_brain` shape above. The check below covers the `chat_completions` failover
-(`gpt-6-luna`) and the family clamps.
-
-```bash
-cd ~/.hermes/hermes-agent && ./venv/bin/python3 - <<'PY'
-import os
-from agent.transports.chat_completions import _apply_iu_reasoning_effort
-for model, eff in [("gpt-6-luna","high"), ("gpt-6-luna","max"),
-                   ("claude-haiku-5-5","xhigh"), ("claude-haiku-5-5","high")]:
-    kw = {}
-    _apply_iu_reasoning_effort(kw, model, {"base_url": os.environ["OPENAI_BASE_URL"],
-                                          "reasoning_config": {"enabled": True, "effort": eff}})
-    print(f"{model:22s} effort={eff:7s} -> {kw}")
-for model in ["gpt-6-luna", "claude-haiku-5-5"]:
-    kw = {"tools": [{"type": "function", "function": {"name": "x"}}]}
-    _apply_iu_reasoning_effort(kw, model, {"base_url": os.environ["OPENAI_BASE_URL"],
-                                          "reasoning_config": {"enabled": True, "effort": "high"}})
-    print(f"{model:22s} tools+high -> reasoning_effort={kw.get('reasoning_effort')!r}")
-PY
-```
-
-Expected shape: `gpt-6-luna` with tools attached comes back `reasoning_effort='none'` (explicit,
-never dropped); out-of-ladder values are clamped to something the family accepts (`max` → `xhigh`
-for gpt-6, `xhigh` → `high` for the Anthropic family); the Anthropic family keeps its effort
-with tools. If `gpt-6-luna` comes back `None` or `'high'` under tools, the transport patch has
-fallen off — `make patch-check`, re-apply and restart.
 
 ## Rate cards (verify before use)
 
