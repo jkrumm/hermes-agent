@@ -34,7 +34,8 @@ home events --since 1d           # what changed, what dropped off
 ```bash
 home tv status [room]
 home tv <room> on [youtube|jellyfin]       # TV, soundbar input, optional app
-home tv <room> off                         # home tv off: every room, unten then oben
+home tv off                                # every room, unten then oben
+home tv <room> off                         # one room
 home tv <room> app <youtube|jellyfin>      # the TV must be on
 home tv <room> open <url>                  # a link; the TV must be on
 home tv <room> volume up [n] | down [n] | mute | <0-15>   # absolute level: oben only
